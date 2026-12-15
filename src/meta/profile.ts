@@ -44,7 +44,7 @@ export function defaultProfile(): Profile {
     },
     cleared: {},
     bossKills: {},
-    settings: { language: DEFAULT_LANGUAGE, sfx: 0.8, music: 0.5, shake: true, damageNumbers: true, damageMeter: false, aimMode: 'direct', debug: false, haptics: true, leftHanded: false, reduceFlashes: false },
+    settings: { language: DEFAULT_LANGUAGE, sfx: 0.8, music: 0.5, shake: true, damageNumbers: true, damageMeter: false, aimMode: 'direct', debug: false, haptics: true, leftHanded: false, reduceFlashes: false, graphics: 'auto' },
     tutorialDone: false,
     runsSinceUnlock: 0,
     daily: { day: '', claimed: false, best: 0, runs: 0 },
@@ -117,6 +117,7 @@ export function migrate(raw: unknown): Profile {
     if (!(key in base.settings)) Reflect.deleteProperty(p.settings, key);
   }
   if (!isLanguage(p.settings.language)) p.settings.language = DEFAULT_LANGUAGE;
+  if (!['auto', 'high', 'balanced', 'low'].includes(p.settings.graphics)) p.settings.graphics = 'auto';
   p.version = SAVE_VERSION;
   p.talents = normalizeTalents(p.talents, talentProgress(p).total, talentWins(p));
   if (!p.unlockedCores.includes('striker')) p.unlockedCores.unshift('striker');

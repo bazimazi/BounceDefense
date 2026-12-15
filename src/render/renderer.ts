@@ -23,6 +23,7 @@ import { coreSprite, orbLighting } from './cores';
 import { drawEnemyShadow, drawEnemyShell, drawEnemyInsignia, enemyShape, eyeAnchor, shade } from './enemy-art';
 import { arc, contactShadow, drawBumper, drawPortal, drawRail, drawTurret } from './hardware';
 import { PostFx } from './post';
+import { DPR_CAP, QualityGovernor, type GraphicsMode } from './quality';
 import { drawArcadeBoard, drawBouncePips, drawRebound } from './arcade';
 import { REBOUND, ReboundRun } from '../sim/rebound';
 import { SiegeRun, SIEGE, TrickshotRun } from '../sim/arcade';
@@ -88,6 +89,10 @@ export class Renderer {
   /** Render-side velocity estimates, for lean, exhaust and motion trails. */
   private motion = new Map<number, { x: number; y: number; vx: number; vy: number; seen: number }>();
   private readonly post = new PostFx();
+  /** Picks the graphics tier; see `quality.ts`. */
+  readonly quality = new QualityGovernor();
+  /** CSS size of the canvas, so a tier change can re-apply the resolution without a layout pass. */
+  private cssSize: [number, number] = [0, 0];
   private shadow: HTMLCanvasElement | null = null;
   private barrierArt = new Map<string, HTMLCanvasElement>();
   shake = 0;
@@ -142,7 +147,26 @@ export class Renderer {
     const cv = this.backdrop;
     if (!cv || !this.bg) return;
     const c = cv.getContext('2d')!;
-    c.drawImage(this.bg, 0, 0, cv.width, cv.height);
+    // The blur and darkening are baked here once: a CSS filter on a full-screen layer under the
+    // game canvas costs the compositor every frame on phones.
+    c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high';
+    c.globalCompositeOperation = 'copy';
+    if (typeof c.filter === 'string') {
+      // Oversized, so the blur does not fade the edges to transparent.
+      c.filter = 'blur(8px) brightness(.62) saturate(1.3)';
+      c.drawImage(this.bg, -24, -24, cv.width + 48, cv.height + 48);
+      c.filter = 'none';
+    } else {
+      // No canvas filters (Safari): a tiny copy scaled back up blurs just as well.
+      const tiny = document.createElement('canvas');
+      tiny.width = Math.round(cv.width / 12); tiny.height = Math.round(cv.height / 12);
+      const tc = tiny.getContext('2d')!;
+      tc.imageSmoothingEnabled = true; tc.imageSmoothingQuality = 'high';
+      tc.drawImage(this.bg, 0, 0, tiny.width, tiny.height);
+      c.drawImage(tiny, 0, 0, cv.width, cv.height);
+      c.globalCompositeOperation = 'multiply';
+      c.fillStyle = '#9e9e9e'; c.fillRect(0, 0, cv.width, cv.height);
+    }
     // The arena's own light pooled in the middle, darker toward the edges.
     const g = c.createRadialGradient(cv.width / 2, cv.height * .45, 10, cv.width / 2, cv.height * .45, cv.height * .7);
     g.addColorStop(0, w.arena.theme.accent + '30');
@@ -160,15 +184,36 @@ export class Renderer {
     const s = Math.min(pw / W, ph / H);
     const cw = Math.floor(W * s);
     const ch = Math.floor(H * s);
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.canvas.style.width = `${cw}px`;
     this.canvas.style.height = `${ch}px`;
     this.canvas.style.left = `${Math.floor((pw - cw) / 2)}px`;
     this.canvas.style.top = `${Math.floor((ph - ch) / 2)}px`;
-    this.canvas.width = Math.floor(cw * this.dpr);
-    this.canvas.height = Math.floor(ch * this.dpr);
+    this.cssSize = [cw, ch];
+    this.post.enabled = this.quality.tier === 2;
+    this.applyResolution();
     this.scale = s;
+    this.quality.restart();
     return { x: (pw - cw) / 2, y: (ph - ch) / 2, w: cw, h: ch };
+  }
+
+  /** Backing-store size follows the device pixel ratio, capped by the graphics tier. */
+  private applyResolution(): void {
+    const [cw, ch] = this.cssSize;
+    this.dpr = Math.min(typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1, DPR_CAP[this.quality.tier]);
+    const width = Math.floor(cw * this.dpr), height = Math.floor(ch * this.dpr);
+    if (this.canvas.width !== width) this.canvas.width = width;
+    if (this.canvas.height !== height) this.canvas.height = height;
+  }
+
+  /** Applies the player's graphics setting. */
+  setGraphics(mode: GraphicsMode): void {
+    this.quality.setMode(mode);
+    this.applyTier();
+  }
+
+  private applyTier(): void {
+    this.post.enabled = this.quality.tier === 2;
+    if (this.cssSize[0]) this.applyResolution();
   }
 
   reset(): void {
@@ -240,7 +285,7 @@ export class Renderer {
     q.length = 0;
   }
   /** High quality: full detail until the device proves too slow for the bloom pass. */
-  private get hq(): boolean { return this.post.enabled; }
+  private get hq(): boolean { return this.quality.tier === 2; }
   /** Swarm scenes drop per-unit flourishes to keep the frame rate. */
   private dense = false;
 
@@ -447,11 +492,13 @@ export class Renderer {
     FONT = fontFamily();
     // Persian telemetry needs a right-to-left base direction for mixed digits and punctuation.
     ctx.direction = isRtl() ? 'rtl' : 'ltr';
+    // A device that cannot hold the frame rate drops a graphics tier instead of slowing the game.
+    if (this.quality.sample(typeof performance === 'undefined' ? 0 : performance.now())) this.applyTier();
+    const tier = this.quality.tier;
     const k = this.scale * this.dpr;
-    this.post.pace(typeof performance === 'undefined' ? 0 : performance.now());
     ctx.setTransform(k, 0, 0, k, 0, 0);
     ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
+    ctx.imageSmoothingQuality = tier === 2 ? 'high' : 'low';
     this.drawBackground(w);
     if (w.hand < this.lastHand) this.launcherRecoil = 1;
     this.lastHand = w.hand;
@@ -515,7 +562,7 @@ export class Renderer {
     // Bloom gathers every emissive surface drawn so far; flashes are toned down on request.
     this.post.bloom(ctx, this.canvas, this.opts.reduceFlashes ? .55 : 1);
     ctx.setTransform(k, 0, 0, k, 0, 0);
-    this.post.finish(ctx, !this.reducedMotion?.matches, this.hq);
+    if (tier > 0) this.post.finish(ctx, !this.reducedMotion?.matches, this.hq);
     ctx.setTransform(k * z, 0, 0, k * z, (sx + zx) * k, (sy + zy) * k);
     this.drawTexts();
 
@@ -551,9 +598,11 @@ export class Renderer {
       this.bg = createArenaSurface(w.arena, 2);
       this.bgArena = w.arena.id;
       this.paintBackdrop(w);
+      // The bake is a long frame, not evidence of a slow device.
+      this.quality.restart();
     }
     ctx.drawImage(this.bg, 0, 0, W, H);
-    drawArenaAtmosphere(ctx, w.arena, this.reducedMotion?.matches ? 0 : this.time, this.hq);
+    if (this.quality.tier > 0) drawArenaAtmosphere(ctx, w.arena, this.reducedMotion?.matches ? 0 : this.time, this.hq);
   }
 
   private decalArt = new Map<string, HTMLCanvasElement>();
@@ -1981,7 +2030,7 @@ export class Renderer {
    * slightly magnified about the blast, like heat refraction.
    */
   private drawRefraction(): void {
-    if (this.reducedMotion?.matches || this.opts.reduceFlashes || !this.canvas.width || !this.post.enabled) return;
+    if (this.reducedMotion?.matches || this.opts.reduceFlashes || !this.canvas.width || !this.hq) return;
     const ctx = this.ctx;
     let n = 0;
     for (const b of this.booms) {

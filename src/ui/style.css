@@ -68,10 +68,10 @@ html, body {
 }
 
 #app { position: fixed; inset: 0; background: radial-gradient(ellipse at 50% 40%, #142440 0, #080d1b 52%, #03060d 100%); }
-/* A blurred, darkened copy of the arena floor fills the bands beside the 9:16 play field. */
+/* A blurred, darkened copy of the arena floor fills the bands beside the 9:16 play field. The blur is
+   baked into the canvas: a CSS filter here would be recomputed by the compositor on phones. */
 .arena-backdrop {
-  position: absolute; inset: -48px; width: calc(100% + 96px); height: calc(100% + 96px); object-fit: cover; pointer-events: none;
-  z-index: 0; filter: blur(18px) brightness(.62) saturate(1.3);
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; z-index: 0;
 }
 #app::after { content: ''; position: absolute; inset: 0; z-index: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 45%, transparent 45%, #03060d99 100%); }
 #game { z-index: 1; }
@@ -838,7 +838,7 @@ html[dir='rtl'] .arena-card::after { background: linear-gradient(270deg, #070b16
 /* ------------------------------------------------------------- in-run HUD */
 .game-hud { position: absolute; inset: 0; pointer-events: none; }
 .game-hud button { pointer-events: auto; }
-.hudbtn { position: absolute; right: 10px; top: 10px; width: 44px; height: 44px; padding: 0; border-radius: 14px; background: #0c1626cc; backdrop-filter: blur(8px); border-color: #97cedb40; }
+.hudbtn { position: absolute; right: 10px; top: 10px; width: 44px; height: 44px; padding: 0; border-radius: 14px; background: #0c1626e0; border-color: #97cedb40; }
 .hudbtn .icon { width: 20px; height: 20px; }
 .surge {
   position: absolute; right: 12px; bottom: 12px; padding: 0; border: none; border-radius: 50%;

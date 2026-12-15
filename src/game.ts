@@ -143,6 +143,7 @@ export class Game {
     this.renderer.opts.shake = s.shake;
     this.renderer.opts.damageNumbers = s.damageNumbers;
     this.renderer.opts.reduceFlashes = s.reduceFlashes;
+    this.renderer.setGraphics(s.graphics);
     this.renderer.opts.previewBounces = this.previewBounces();
     const wantDebug = s.debug || new URLSearchParams(location.search).has('debug');
     if (wantDebug && !this.debugEl) {

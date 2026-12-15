@@ -12,10 +12,7 @@ export class PostFx {
   private tiny: HTMLCanvasElement | null = null;
   private grade: HTMLCanvasElement | null = null;
   private filters = false;
-  /** Rolling frame interval, so a struggling device sheds the bloom pass instead of frames. */
-  private avg = 16;
-  private last = 0;
-  private strain = 0;
+  /** Off below the high graphics tier (see `quality.ts`). */
   enabled = true;
 
   private ensure(): void {
@@ -27,17 +24,6 @@ export class PostFx {
     const probe = this.small.getContext('2d')!;
     this.filters = typeof probe.filter === 'string';
     this.grade = buildGrade();
-  }
-
-  /** Called once per drawn frame; turns bloom off for good when frames stay slow. */
-  pace(now: number): void {
-    if (this.last) {
-      const dt = Math.min(100, now - this.last);
-      this.avg += (dt - this.avg) * .05;
-      this.strain = this.avg > 26 ? this.strain + 1 : Math.max(0, this.strain - 2);
-      if (this.strain > 180) this.enabled = false;
-    }
-    this.last = now;
   }
 
   /** Adds the bloom of whatever is on `canvas` so far. `strength` scales the added light. */

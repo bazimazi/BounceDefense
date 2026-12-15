@@ -24,6 +24,8 @@ export interface Settings {
   leftHanded: boolean;
   /** Softens full-screen flashes and the low-hull pulse. */
   reduceFlashes: boolean;
+  /** Graphics tier; `auto` steps down on its own when the device cannot hold the frame rate. */
+  graphics: 'auto' | 'high' | 'balanced' | 'low';
 }
 
 export interface LifetimeStats {

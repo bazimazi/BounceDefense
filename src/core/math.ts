@@ -98,8 +98,10 @@ export function formatNum(n: number, dir: 'nearest' | 'down' | 'up' = 'nearest')
   if (n >= 1e9) return short(1e9, 'B');
   if (n >= 1e6) return short(1e6, 'M');
   if (n >= 1e4) return short(1e3, 'K');
-  return n.toLocaleString('en-US');
+  // `toLocaleString` builds a formatter per call, and the HUD formats numbers every frame.
+  return n > -1000 && n < 1000 ? String(n) : (GROUPED ??= new Intl.NumberFormat('en-US')).format(n);
 }
+let GROUPED: Intl.NumberFormat | undefined;
 
 /** A multiplier as `×1.23`, `×12.5` or `×1.2K`. */
 export function formatMult(x: number): string {

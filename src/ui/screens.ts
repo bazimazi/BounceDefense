@@ -1476,6 +1476,23 @@ export class UI {
           toggle('chart', t('settings.damageMeter'), t('settings.damageMeterDesc'), 'damageMeter'),
           toggle('eye', t('settings.reduceFlashes'), t('settings.reduceFlashesDesc'), 'reduceFlashes'),
           canVibrate ? toggle('vibrate', t('settings.haptics'), t('settings.hapticsDesc'), 'haptics') : null),
+        section(t('settings.graphics'), h('div', { class: 'aim-modes', role: 'group', 'aria-label': t('settings.graphics') },
+          (['auto', 'high', 'balanced', 'low'] as const).map((m) => {
+            const name = { auto: 'Auto', high: 'High', balanced: 'Balanced', low: 'Low' }[m];
+            return h('button', {
+              type: 'button', class: 'aim-option', 'data-graphics': m, 'aria-pressed': String(s.graphics === m),
+              onclick: (e: MouseEvent) => {
+                if (s.graphics === m) return;
+                this.click(); s.graphics = m; apply();
+                for (const button of (e.currentTarget as HTMLElement).parentElement!.querySelectorAll<HTMLButtonElement>('button'))
+                  button.setAttribute('aria-pressed', String(button.dataset.graphics === m));
+                feedback(e.currentTarget as HTMLElement);
+              },
+            },
+            h('span', { class: 'aim-check', 'aria-hidden': 'true' }, icon('check')),
+            h('span', { class: 'setting-name' }, t(`settings.gfx${name}` as UiKey)),
+            h('small', { class: 'setting-desc' }, t(`settings.gfx${name}Desc` as UiKey)));
+          }))),
         section(t('settings.system'), toggle('bug', t('settings.debug'), t('settings.debugDesc'), 'debug')),
         h('div', { class: 'settings-footer' },
           h('button', {
