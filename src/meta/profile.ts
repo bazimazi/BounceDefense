@@ -11,6 +11,7 @@ import { applyUnlock } from './progress';
 import { STAR_MAP } from '../data/descent';
 import { RIFTS } from '../data/rifts';
 import { STAGE_MAP } from '../data/trickshot';
+import { restoreExpeditions } from './expeditions';
 
 export const SAVE_VERSION = 4;
 export const SAVE_KEY = 'bounce-defense-save';
@@ -60,6 +61,8 @@ export function defaultProfile(): Profile {
     descent: { best: 0, open: 1 },
     stars: {},
     rifts: 0,
+    expeditions: {},
+    lastExpedition: '',
     arcade: { stars: {}, siegeBest: 0, reboundBest: 0, reboundScore: 0, milestones: [], perfect: [], runs: 0 },
   };
 }
@@ -164,6 +167,7 @@ export function migrate(raw: unknown): Profile {
   p.arcade.runs = whole(p.arcade.runs, 0);
   p.arcade.milestones = p.arcade.milestones.filter((id) => typeof id === 'string');
   p.arcade.perfect = p.arcade.perfect.filter((n) => Number.isInteger(n));
+  restoreExpeditions(p);
   return p;
 }
 

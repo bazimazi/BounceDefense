@@ -276,6 +276,11 @@ export const TRAILS = [
   { id: 'kaleido', name: 'Kaleidoscope', colors: ['#fff0fa', '#7a5cff'] },
   { id: 'rampart', name: 'Rampart', colors: ['#fff6e0', '#e07a1f'] },
   { id: 'ricochet', name: 'Ricochet', colors: ['#f2fffd', '#3fd9ff'] },
+  { id: 'solar_wind', name: 'Solar Wind', colors: ['#fff79c', '#ff4867'] },
+  { id: 'ion_wake', name: 'Ion Wake', colors: ['#9afff1', '#394aff'] },
+  { id: 'equinox', name: 'Equinox', colors: ['#ffc97d', '#7041ff'] },
+  { id: 'supernova', name: 'Supernova', colors: ['#ffdaff', '#ff5429'] },
+  { id: 'polaris', name: 'Polaris', colors: ['#fffbd1', '#00e4aa'] },
 ];
 
 localize('core', CORES, ['name', 'desc', 'passive', 'unlockReq.text']);

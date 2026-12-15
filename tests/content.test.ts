@@ -21,6 +21,7 @@ import { EVOLUTIONS as EVOS } from '../src/data/synergies';
 import { Build } from '../src/sim/build';
 import { OVERMIND_WARD_MAX, SOVEREIGN_SEALS } from '../src/sim/bosses';
 import { defaultProfile, migrate } from '../src/meta/profile';
+import { EXPEDITION_MILESTONES } from '../src/meta/expeditions';
 import { BEHAVIORS } from '../src/sim/behaviors';
 import { applyBurn, applyChill, applyPoison, chainLightning, damageEnemy, killEnemy } from '../src/sim/combat';
 import { runHeadless, defaultConfig, FULL_POOL } from '../src/sim/bot';
@@ -29,6 +30,7 @@ import { World } from '../src/sim/world';
 import { emptyWorld, makeWorld, steps } from './helpers';
 
 const allUnlocks = (): Unlock[] => [
+  ...EXPEDITION_MILESTONES.map(m => m.reward),
   ...ACHIEVEMENTS.flatMap((a) => a.rewards), ...CHALLENGES.flatMap((c) => c.rewards),
   ...RESEARCH.flatMap((r) => r.grants), ...Object.values(RANK_UNLOCKS).flat(),
 ];

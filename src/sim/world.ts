@@ -15,7 +15,7 @@ import { normalizeTalents, TALENTS, talentModifiers, type TalentRanks } from '..
 import { EVOLUTION_MAP, SYNERGY_MAP } from '../data/synergies';
 import { UPGRADE_MAP } from '../data/upgrades';
 import type { ArenaDef, DifficultyDef, EnemyDef } from '../data/types';
-import type { DiscoveryCat, RunSummary } from '../meta/types';
+import type { DiscoveryCat, ExpeditionLeg, RunSummary } from '../meta/types';
 import { BEHAVIORS, type Behavior } from './behaviors';
 import { Build, buildName } from './build';
 import { applyChill, applyPoison, chainLightning, damageEnemy, densest, explode, meteor, nearestEnemy, sparkNearest } from './combat';
@@ -33,6 +33,20 @@ import {
   type Ball, type BallKind, type Enemy, type Fx, type Obstacle, type Pickup, type PickupKind, type Projectile,
   type Segment, type Zone,
 } from './types';
+
+/** Stable compaction after updates. Keep collision order and avoid five new arrays per simulation step. */
+function compact<T>(items: T[], keep: (item: T) => boolean): void {
+  let write = 0;
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    if (!keep(item)) continue;
+    if (write !== i) items[write] = item;
+    write++;
+  }
+  if (write < items.length) items.length = write;
+}
+const alive = (item: { alive: boolean }) => item.alive;
+const activeBall = (ball: Ball) => !ball.dead;
 
 export interface RunConfig {
   seed: number;
@@ -62,6 +76,7 @@ export interface RunConfig {
   echoCore?: string;
   /** Standard run, or the Gauntlet: every boss back to back. */
   mode?: RunMode;
+  expedition?: ExpeditionLeg;
   /** Awakening rank of the run's core (0 to 5). */
   awakening?: number;
   /** Descent depth (mode `descent`): an Eternity run scaled by `DESCENT` with the depth's Afflictions. */
@@ -76,7 +91,7 @@ export interface RunConfig {
   stage?: string;
 }
 
-export type RunMode = 'standard' | 'gauntlet' | 'descent' | 'rift' | 'trickshot' | 'siege' | 'rebound';
+export type RunMode = 'standard' | 'gauntlet' | 'descent' | 'rift' | 'expedition' | 'trickshot' | 'siege' | 'rebound';
 /** Modes with rules of their own (see `src/sim/arcade.ts`): no enemies, upgrades or hull. */
 export const isArcadeMode = (m: RunMode | undefined): m is 'trickshot' | 'siege' | 'rebound' => m === 'trickshot' || m === 'siege' || m === 'rebound';
 
@@ -419,11 +434,25 @@ export class World {
     if (this.flags.has('evocat')) this.build.evoDiscount = 1;
     const sig = SIGNATURE_UPGRADE[core.id];
     if (this.flags.has('signature') && sig && cfg.pool.includes(sig) && this.build.level(sig) === 0) this.build.addUpgrade(sig);
+    // Apply before the initial hull, hand, barrier and caches are resolved.
+    if (cfg.mode === 'expedition' && cfg.expedition && !cfg.tutorial) {
+      const { upgrades, carry } = cfg.expedition;
+      for (const upgrade of upgrades) {
+        const fresh = this.build.addUpgrade(upgrade);
+        this.discover('upgrades', upgrade);
+        for (const id of fresh) this.discover('synergies', id);
+      }
+      if (carry && this.relicChoices().includes(carry)) {
+        this.build.addRelic(carry);
+        if (carry === 'chaos_die' && !noReroll) this.rerolls += 2;
+      }
+    }
     this.refreshBehaviors();
     this.maxHp = this.build.stats.maxHp;
     this.hp = this.maxHp;
     this.arcade = isArcadeMode(cfg.mode) && !cfg.tutorial ? createArcade(this, cfg.mode, cfg.stage) : null;
     this.hand = this.maxBallsAllowed();
+    if (cfg.mode === 'expedition') this.run.maxBallsOwned = this.hand;
     this.barrier.charges = this.build.stats.barrier;
 
     this.buildArena();
@@ -1354,7 +1383,7 @@ export class World {
       const e = this.enemies[i];
       if (e.alive) updateEnemy(this, e, dt);
     }
-    this.enemies = this.enemies.filter((e) => e.alive);
+    compact(this.enemies, alive);
 
     this.updateProjectiles(dt);
     this.updateZones(dt);
@@ -1420,7 +1449,7 @@ export class World {
       if (!b.dead) stepBall(this, b, dt);
       for (const [bh, p] of this.bh) if (!b.dead && b.state === 'flight') bh.onBallTick?.(this, b, dt, p);
     }
-    this.balls = this.balls.filter((b) => !b.dead);
+    compact(this.balls, activeBall);
   }
 
   /** Fires queued balls one after another along the aim. */
@@ -1469,7 +1498,7 @@ export class World {
         this.emit({ t: 'explosion', x: p.x, y: DEFENSE_Y, r: 30, color: p.color });
       }
     }
-    this.projectiles = this.projectiles.filter((p) => p.alive);
+    compact(this.projectiles, alive);
   }
 
   private updateZones(dt: number): void {
@@ -1523,7 +1552,7 @@ export class World {
         }
       }
     }
-    this.zones = this.zones.filter((z) => z.alive);
+    compact(this.zones, alive);
   }
 
   private updateObstacles(dt: number): void {
@@ -1623,7 +1652,7 @@ export class World {
         p.y += (dy / d) * sp * dt;
       }
     }
-    this.pickups = this.pickups.filter((p) => p.alive);
+    compact(this.pickups, alive);
   }
 
   private collect(p: Pickup): void {
@@ -1734,6 +1763,7 @@ export class World {
       damageBy: this.damageReport(),
       ascension: this.asc.size,
       ...(this.gauntlet ? { mode: 'gauntlet' as const } : {}),
+      ...(this.cfg.mode === 'expedition' && !this.cfg.tutorial ? { mode: 'expedition' as const, expedition: this.cfg.expedition } : {}),
       ...(this.depth ? { mode: 'descent' as const, depth: this.depth } : {}),
       ...(this.rift ? { mode: 'rift' as const, rift: RIFTS.indexOf(this.rift) + 1 } : {}),
       reactions: [...this.reactionsRun], synergies: [...this.build.synergies], evolutions: [...this.build.evolutions],

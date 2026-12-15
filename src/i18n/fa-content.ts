@@ -10,6 +10,9 @@ const pct = (v: number) => `${Math.round(v * 100)}٪`;
 const starPct = (v: number): string => { const p = v * 100; return p >= 100 ? Math.round(p).toLocaleString('en-US') : (Math.round(p * 10) / 10).toString(); };
 
 export const faContent: ContentTable = {
+  chart: {
+    flare: { name: 'شرارهٔ خورشید' }, storm: { name: 'جبههٔ توفان' }, orbit: { name: 'مدار آهنین' },
+  },
   core: {
     striker: { name: 'هستهٔ مهاجم', desc: 'متعادل و دقیق. به شلیک‌های تمیز کمانه‌ای پاداش می‌دهد.', passive: 'مهندسی دقیق: +30٪ آسیب. ضربه‌های پس از کمانه از دیوار +15٪ شانس بحرانی می‌گیرند.' },
     pyro: { name: 'هستهٔ آتشین', desc: 'میدان را به آتش می‌کشد. سوختن زره را نادیده می‌گیرد.', passive: 'آتش‌گیره: +20٪ شانس سوختن و +15٪ آسیب سوختن. دشمنان در حال سوختن +25٪ آسیب توپ می‌گیرند.' },
@@ -81,6 +84,8 @@ export const faContent: ContentTable = {
     ch1: { name: 'نخستین نور' }, ch2: { name: 'هندسهٔ شکاف' }, ch3: { name: 'مناره' },
   },
   trail: {
+    solar_wind: { name: 'باد خورشیدی' }, ion_wake: { name: 'رد یون' }, equinox: { name: 'اعتدال' },
+    supernova: { name: 'ابرنواختر' }, polaris: { name: 'ستارهٔ قطبی' },
     classic: { name: 'کلاسیک' }, ember: { name: 'اخگر' }, aurora: { name: 'شفق' }, crimson: { name: 'ارغوانی' },
     void: { name: 'خلأ' }, gold: { name: 'زرین' }, prism: { name: 'منشور' },
     toxin: { name: 'زهرابه' }, magma: { name: 'ماگما' }, mirror: { name: 'آینه' }, chrono: { name: 'چرخ‌دنده' },
@@ -600,6 +605,9 @@ export const faContent: ContentTable = {
     armageddon: { name: 'آخرالزمان', desc: () => 'هر پانزدهمین کشتار، شهابی بر انبوه‌ترین دستهٔ دشمنان فرود می‌آورد (250٪ آسیب).' },
   },
   relic: {
+    sunstone: { name: 'سنگ خورشید', desc: 'پس از کمانه، شانس ضربهٔ بحرانی 15٪ بیشتر است. هر کمانه از دیوار 5٪ آسیب اضافه می‌دهد، تا 50٪.' },
+    keel: { name: 'کیل آهنین', desc: 'زمان کمبو 0.6 ثانیه بیشتر می‌شود. با کمبوی 30 یا بالاتر، 20٪ آسیب کمتری می‌گیری.' },
+    pole_star: { name: 'ستارهٔ شمال', desc: 'با 12 تکانه پرتاب کن و به دشمنان بالای میدان 35٪ آسیب بیشتر بزن.' },
     lucky_coin: { name: 'سکهٔ خوش‌شانسی', desc: '+8٪ شانس بحرانی. کمیابی بهتر برای ارتقاها.' },
     iron_heart: { name: 'قلب آهنین', desc: '+50 بیشینهٔ جان (درمان‌شده). −8٪ سرعت توپ.' },
     war_drum: { name: 'طبل جنگ', desc: 'به ازای هر 8 کمبو +1٪ آسیب (تا +35٪).' },

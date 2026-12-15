@@ -47,6 +47,8 @@ import { Navigation } from './navigation';
 import { cancelWithin, enter, feedback, retire, revealItems, revealView, tabFeedback, type MotionDirection } from './motion';
 import { newTalentState, talentPanel } from './talents';
 import { damageReport, LiveDamageMeter } from './damage-meter';
+import { CHARTS, expeditionTier, MAX_SEALS } from '../meta/expeditions';
+import { expeditionLink, expeditionPanel, expeditionRelicHint } from './expeditions';
 
 const rarityLabel = (r: Rarity) => t(`rarity.${r}` as UiKey);
 const tierLabel = (tier: 'known' | 'hidden' | 'legendary') => t(`tier.${tier}` as UiKey);
@@ -72,13 +74,18 @@ type GoalSegment = 'next' | 'challenges' | 'badges' | 'mastery';
 const DRAFT_ARM_MS = 420;
 
 /** Arena floors are baked once and cropped into the Battle carousel: each card shows the real place. */
-const arenaSurfaces = new Map<string, HTMLCanvasElement>();
+const arenaThumbs = new Map<string, HTMLCanvasElement>();
 function arenaThumb(id: string): HTMLCanvasElement {
   const canvas = h('canvas', { class: 'arena-thumb', width: 270, height: 150, 'aria-hidden': 'true' });
   try {
-    let surface = arenaSurfaces.get(id);
-    if (!surface) { surface = createArenaSurface(ARENA_MAP[id]); arenaSurfaces.set(id, surface); }
-    canvas.getContext('2d')?.drawImage(surface, 0, 150, 540, 300, 0, 0, 270, 150);
+    let cached = arenaThumbs.get(id);
+    if (!cached) {
+      // Keep only a detached crop. A live canvas would retain its entire sheet and handlers.
+      cached = h('canvas', { width: 270, height: 150 });
+      cached.getContext('2d')?.drawImage(createArenaSurface(ARENA_MAP[id]), 0, 150, 540, 300, 0, 0, 270, 150);
+      arenaThumbs.set(id, cached);
+    }
+    canvas.getContext('2d')?.drawImage(cached, 0, 0);
   } catch { /* A missing 2D context only loses the preview image. */ }
   return canvas;
 }
@@ -165,6 +172,10 @@ export class UI {
 
   get arenaHudVisible(): boolean {
     return !this.screenEl && !this.overlay;
+  }
+
+  get demoVisible(): boolean {
+    return this.screenEl?.dataset.tab === 'battle' && !this.overlay;
   }
 
   private click(): void {
@@ -641,6 +652,17 @@ export class UI {
 
   private runSheetRender: (() => void) | null = null;
 
+  expeditionSheet(): void {
+    if (expeditionTier(this.p) < 0) return;
+    this.click();
+    const title = t('exp.title');
+    const panel = expeditionPanel(this.p, arenaThumb, () => {
+      this.click();
+      this.openSheetInPlace('expedition', title, panel.body, panel.footer);
+    }, opts => { this.click(); this.game.startRun(opts); });
+    this.openSheet('expedition', title, panel.body, 'exp-sheet', panel.footer);
+  }
+
   private runSheetBody(): (Node | null)[] {
     const p = this.p;
     const s = this.setup;
@@ -662,6 +684,7 @@ export class UI {
     if (choice.arena) this.swipe(card, move);
     const difficulty = DIFFICULTIES[s.difficulty];
     return [
+      expeditionTier(p) >= 0 ? expeditionLink(p, () => this.expeditionSheet()) : null,
       ...(choice.difficulty ? this.modePicker(update) : []),
       sectionTitle(t('setup.arena')),
       choice.arena ? h('div', { class: 'arena-carousel' },
@@ -1244,7 +1267,7 @@ export class UI {
       case 'relics': return RELICS.map(r => ({
         id: r.id, known: !!d.relics?.includes(r.id), name: r.name, glyph: r.icon, color: r.cursed ? '#ff5d73' : RELIC_COLOR[r.rarity],
         lines: [richText(r.desc), `${t(`relic.${r.rarity}` as UiKey)}${r.cursed ? ` · ${t('relic.cursed')}` : ''}`],
-        hint: isRelicUnlocked(p, r.id) ? t('codex.relicFind') : t('codex.relicLocked'),
+        hint: isRelicUnlocked(p, r.id) ? t('codex.relicFind') : expeditionRelicHint(r.id),
       }));
       case 'bosses': return ALL_BOSSES.map(b => ({ id: b.id, known: d.bosses.includes(b.id), name: b.name, glyph: icon('skull'), color: b.apex ? '#ff3b9a' : '#ff5d73', lines: [b.apex ? `${t('codex.apex')} · ${b.title}` : b.title, b.desc, t('codex.defeated', { n: p.bossKills[b.id] ?? 0 })], hint: t('codex.bossUnknown') }));
       default: return ARENAS.map(a => ({ id: a.id, known: d.arenas.includes(a.id), name: a.name, glyph: icon('flag'), color: a.theme.accent, lines: [a.desc, t('codex.events', { list: a.events.map((e) => EVENT_MAP[e].name).join(', ') })], hint: a.unlockReq?.text ?? '' }));
@@ -1336,7 +1359,8 @@ export class UI {
         }))];
         break;
       default:
-        body = [this.rankCard(), ...this.contractCards(), h('div', { class: 'goal-list reveal' }, nextGoals(p, 5).map(g => this.goalCard(g))),
+        body = [this.rankCard(), ...(expeditionTier(p) >= 0 ? [expeditionLink(p, () => this.expeditionSheet())] : []),
+          ...this.contractCards(), h('div', { class: 'goal-list reveal' }, nextGoals(p, 5).map(g => this.goalCard(g))),
           h('div', { class: 'lifetime reveal' },
             statTile(t('home.runs'), formatNum(p.stats.runs)), statTile(t('home.wins'), formatNum(p.stats.wins)),
             statTile(t('home.bestCombo'), formatNum(p.stats.bestCombo)), statTile(t('goals.kills'), formatNum(p.stats.kills)))];
@@ -1868,6 +1892,7 @@ export class UI {
         h('div', { class: 'lvtitle' }, t('pause.title')),
         h('div', { class: 'pause-run' }, t('pause.runLine', { arena: w.arena.name, difficulty: w.gauntlet ? t('home.gauntletTag', { difficulty: w.diff.name }) : w.depth ? t('home.depthTag', { n: w.depth }) : w.rift ? w.rift.name : w.asc.size ? t('home.ascensionTag', { difficulty: w.diff.name, n: w.asc.size }) : w.diff.name, time: formatTime(w.time), level: w.level, kills: formatNum(w.run.kills) }))),
       h('div', { class: 'scroll pause-body' },
+        w.cfg.expedition ? guide(t('exp.leg', { n: w.cfg.expedition.leg }), w.cfg.pacts.map(id => PACT_MAP[id].name + ' · ' + PACT_MAP[id].desc).join(' ')) : null,
         // A Descent depth's Afflictions stay readable mid-run.
         w.afflictions.size || w.rift?.pacts.length ? h('div', { class: 'build-tags pause-afflictions', 'aria-label': t('pause.afflictions') },
           (w.rift?.pacts ?? []).map(id => PACT_MAP[id]).filter(Boolean).map(pc => h('span', { class: 'tag affliction', title: pc.desc }, `${pc.icon} ${pc.name}`)),
@@ -2131,6 +2156,8 @@ export class UI {
       h('b', { 'data-count': String(n) }, `+${formatNum(n)}`), h('span', {}, t(`common.${currency}`)));
     const leveled = r.mastery.after > r.mastery.before;
     const masteryFrac = r.mastery.need ? r.mastery.into / r.mastery.need : 1;
+    const exp = r.expedition;
+    const chart = CHARTS.find(c => c.id === s.expedition?.chart);
     const screen = h('div', { class: `screen solid results ${outcome}` },
       h('div', { class: 'results-head' },
         h('div', { class: 'results-emblem', 'aria-hidden': 'true' }, icon(s.victory ? 'trophy' : abandoned ? 'flag' : 'skull')),
@@ -2142,6 +2169,11 @@ export class UI {
           r.rewards.cores ? reward('cores', r.rewards.cores) : null,
           r.rewards.research ? reward('research', r.rewards.research) : null,
           r.rewards.aether ? reward('aether', r.rewards.aether) : null),
+        exp && chart && s.expedition ? h('div', { class: 'exp-result', style: '--chart:' + chart.color },
+          icon(exp.finished ? 'trophy' : 'pin'),
+          h('span', {}, h('b', {}, chart.name), h('small', {}, exp.finished ? t('exp.done') : t(s.victory ? 'exp.saved' : 'exp.loss', { n: s.expedition.leg }))),
+          h('strong', {}, exp.gained ? t('exp.earned', { n: exp.gained }) : t('exp.seals', { n: exp.total, max: MAX_SEALS })))
+          : r.expeditionUnlocked ? expeditionLink(this.p, () => this.expeditionSheet(), true) : null,
         h('div', { class: `mastery-card ${leveled ? 'leveled' : ''}`, style: `--core:${core.color}` },
           orb(core.color, 'small'),
           h('div', { class: 'mastery-copy' },
@@ -2186,7 +2218,8 @@ export class UI {
       h('div', { class: 'results-actions' },
         h('button', { class: 'home-btn', onclick: () => { this.click(); this.home(); } }, icon('home'), t('results.home')),
         h('button', { class: 'primary big', onclick: () => { this.click(); this.game.replay(); } }, icon('play'),
-          s.depth && s.victory && !s.daily ? t('results.descend', { n: this.game.nextDepth })
+          exp ? t(exp.finished ? 'exp.title' : s.victory ? 'exp.next' : 'exp.retry')
+            : s.depth && s.victory && !s.daily ? t('results.descend', { n: this.game.nextDepth })
             : s.rift && r.sigil && this.game.nextRift !== s.rift ? t('results.nextRift', { n: this.game.nextRift }) : t('results.playAgain'))),
     );
     this.show(screen);

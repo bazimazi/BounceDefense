@@ -666,6 +666,102 @@ html[dir='rtl'] .arena-card::after { background: linear-gradient(270deg, #070b16
 .sheet-close { background: #ffffff0a; box-shadow: none; }
 .sheet-body { flex: 1 1 auto; min-height: 0; }
 
+/* Expeditions. The route map is static, with the same cached arena art as Run setup. */
+.exp-link, .exp-result {
+  display: flex; width: 100%; align-items: center; text-align: start; padding: 12px; gap: 10px; margin: 4px 0 10px;
+  border: 1px solid #78d7f44a; border-radius: 16px; box-shadow: none;
+  background: radial-gradient(ellipse at 5% 0%, #25577885, transparent 80%), #121e35;
+}
+.exp-link > .icon:first-child, .exp-result > .icon { color: var(--chart, var(--cyan)); width: 23px; height: 23px; }
+.exp-link > span, .exp-result > span, .exp-carry button > span:nth-child(2) { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.exp-link small, .exp-result small, .exp-carry small { color: var(--text-2); font-size: 12px; font-weight: 550; line-height: 1.35; }
+.exp-link strong, .exp-result strong { color: var(--gold); font-size: 12px; }
+.exp-sheet .sheet { max-height: 96%; }
+.exp-tier, .exp-core { display: flex; gap: 9px; align-items: center; justify-content: center; }
+.exp-tier { margin-bottom: 8px; }
+.exp-tier b { color: var(--tier); text-align: center; flex: 1; font-size: 17px; }
+.exp-tier .icon-btn, .exp-core .icon-btn { box-shadow: none; background: #ffffff08; }
+.exp-charts, .exp-routes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+.exp-charts button, .exp-route, .exp-carry button { box-shadow: none; min-width: 0; background: #0c1426; }
+.exp-charts button { flex-direction: column; font-size: 13px; padding: 8px 3px; gap: 4px; border-radius: 12px; }
+.exp-charts small { font-size: 11px; color: var(--text-2); }
+.exp-panel button[aria-pressed=true] { background: color-mix(in srgb, var(--c, var(--chart)) 12%, #0c1426); border-color: var(--c, var(--chart)); }
+.exp-charts button[aria-pressed=true] b { color: var(--c); }
+.exp-sky {
+  background: radial-gradient(ellipse at 50% 110%, color-mix(in srgb, var(--chart) 25%, transparent), transparent 75%),
+    radial-gradient(circle at 12px 8px, #fff6 .7px, transparent 1px) 0 0 / 43px 37px,
+    radial-gradient(circle at 8px 21px, #ffffff45 .7px, transparent 1px) 0 0 / 29px 31px, #080f21;
+  border: 1px solid var(--stroke); border-radius: 16px; padding: 12px 14px 9px; margin: 9px 0;
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 750; color: var(--gold);
+}
+.exp-sky b { color: var(--chart); }
+.exp-nodes { width: 100%; display: flex; justify-content: space-between; padding-inline: 7%; margin-bottom: 8px; position: relative; }
+.exp-nodes::before { content: ''; position: absolute; inset: 50% 10% auto; height: 1px; background: linear-gradient(90deg, #fff2, var(--chart), #fff2); }
+.exp-nodes > span { position: relative; display: grid; place-items: center; border-radius: 50%; width: 36px; height: 36px; background: #15223e; border: 1px solid #ffffff2e; color: var(--text-2); }
+.exp-nodes > .now { border-color: var(--chart); color: var(--chart); box-shadow: 0 0 15px color-mix(in srgb, var(--chart) 42%, transparent); }
+.exp-nodes > .won { border-color: var(--accent); }
+.exp-panel .section-title { margin-top: 12px; }
+.exp-panel .section-title h3 { color: var(--text-2); }
+.exp-routes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.exp-route { padding: 0 0 10px; overflow: hidden; flex-direction: column; align-items: stretch; justify-content: flex-start; text-align: start; }
+.exp-land { position: relative; isolation: isolate; min-height: 56px; padding: 10px; display: flex; align-items: end; gap: 3px; font-size: 14px; }
+.exp-land .arena-thumb { z-index: -2; }
+.exp-land::after { content: ''; position: absolute; z-index: -1; inset: 0; background: linear-gradient(color-mix(in srgb, var(--c) 20%, transparent),#060b19ed); }
+.exp-land .icon { color: var(--accent); margin-inline-start: auto; }
+.exp-gift, .exp-risk { font-size: 12px; line-height: 1.35; padding-inline: 9px; }
+.exp-gift { color: var(--accent); }
+.exp-risk { color: var(--text-2); font-weight: 500; }
+.exp-risk b { color: #ffac97; }
+.exp-core { padding: 5px; background: #ffffff05; border-radius: 15px; }
+.exp-core b { font-size: 14px; }
+.exp-core button:first-child { margin-inline-end: auto; }
+.exp-core button:last-child { margin-inline-start: auto; }
+.exp-carry { display: grid; gap: 6px; }
+.exp-carry button { text-align: start; gap: 10px; font-size: 13px; }
+.exp-carry button > span:first-child { font-size: 20px; }
+.exp-carry .icon { color: var(--accent); }
+.exp-seal, .exp-prizes > div:not(.section-title,.meter), .exp-prizes summary { display: flex; align-items: center; gap: 8px; font-size: 13px; padding-block: 6px; }
+.exp-seal .amount { margin-inline-start: auto; }
+.exp-seal > .icon, .exp-prizes .earned, .exp-prizes summary { color: var(--gold); }
+.exp-prizes { margin: 8px 0; padding: 5px 10px; border-radius: 12px; background: #ffcf4a0a; }
+.exp-prizes summary { cursor: pointer; font-weight: 750; min-height: 44px; }
+.exp-prizes summary::after { content: '+'; margin-inline-start: auto; font-size: 18px; }
+.exp-prizes[open] summary::after { content: '−'; }
+.exp-prizes b { min-width: 2ch; }
+.exp-prizes small { display: block; margin-top: 3px; color: var(--text-2); font-size: 12px; line-height: 1.35; }
+.exp-swatch { margin-inline-start: auto; flex: 0 0 48px; height: 9px; border-radius: 12px; }
+.exp-sheet .exp-play { font-size: 17px; min-height: 48px; }
+.exp-summary, .exp-summary > * { display: flex; align-items: center; gap: 6px; }
+.exp-summary { justify-content: space-between; font-weight: 700; font-size: 12px; }
+.exp-summary b { color: var(--gold); direction: ltr; }
+.exp-summary .icon { width: 15px; height: 15px; }
+.exp-summary .orb { flex-shrink: 0; }
+@media (max-height: 680px) {
+  .exp-sheet .sheet-head { margin-bottom: 4px; }
+  .exp-sheet .sheet-grip { display: none; }
+  .exp-sky { padding: 6px 9px; margin: 6px 0; }
+  .exp-nodes { width: 45%; padding-inline: 0; margin: 0; }
+  .exp-nodes > span, .exp-nodes .orb { width: 26px; height: 26px; }
+  .exp-nodes .icon { width: 15px; height: 15px; }
+  .exp-panel .sheet-intro { margin-bottom: 6px; line-height: 1.3; font-size: 12px; }
+  .exp-panel .section-title { margin-block: 6px; }
+  .exp-land { min-height: 40px; padding: 7px; }
+}
+@media (max-height: 500px) {
+  .exp-sheet .exp-summary { flex: 1; }
+  .exp-sheet .sheet-foot .exp-play { flex-basis: 190px; }
+  .exp-sheet .sheet { max-height: 100%; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+  .exp-tier { float: inline-start; width: 38%; margin-inline-end: 8px; }
+  .exp-tier b { font-size: 13px; }
+  .exp-charts button { font-size: 12px; }
+  .exp-sky { clear: both; }
+}
+@media (max-width: 360px) {
+  .exp-sheet .sheet { padding-inline: 10px; }
+  .exp-charts button, .exp-land { font-size: 12px; }
+  .exp-link { gap: 6px; padding-inline: 8px; }
+}
+
 /* confirm dialog */
 .confirm-overlay { z-index: 60; justify-content: safe center; align-items: center; background: #02050bcc; }
 #ui:has(> .confirm-overlay) > .toast { visibility: hidden; }

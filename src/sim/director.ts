@@ -41,6 +41,7 @@ export class Director {
   /** Enough for the first squad on the opening step. */
   budget = 3;
   next: SquadDef | null = null;
+  private nextCost = 0;
   bossActive = false;
   bossId = '';
   bossesSpawned = 0;
@@ -143,9 +144,12 @@ export class Director {
     const pace = !this.squadsPaused ? 1 : w.gauntlet && this.bossActive ? GAUNTLET.fightSquads : 0;
     if (pace > 0) {
       this.budget += this.threatRate(t) * dt * pace;
-      if (!this.next) this.next = this.pickSquad();
-      if (this.budget >= this.squadCost(this.next)) {
-        this.budget -= this.squadCost(this.next);
+      if (!this.next) {
+        this.next = this.pickSquad();
+        this.nextCost = this.squadCost(this.next);
+      }
+      if (this.budget >= this.nextCost) {
+        this.budget -= this.nextCost;
         this.spawnSquad(this.next);
         this.next = null;
       }

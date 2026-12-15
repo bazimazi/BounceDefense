@@ -77,6 +77,16 @@ export const RELICS: RelicDef[] = [
     behavior: 'perpetual_motion' },
   { id: 'chaos_die', name: 'Chaos Die', icon: '🎲', rarity: 'legendary', locked: true, desc: '+2 rerolls now. Level-ups offer one extra card.',
     behavior: 'relic_chaos_die' },
+  // Expedition rewards enter the normal pool only after earning their seals.
+  { id: 'sunstone', name: 'Sunstone', icon: '🌞', rarity: 'rare', locked: true,
+    desc: 'Bank shots gain +15% crit chance. Each wall bounce adds 5% damage, up to 50%.',
+    mods: [{ stat: 'bankCrit', add: 0.15 }, { stat: 'bounceDamage', add: 0.05 }] },
+  { id: 'keel', name: 'Iron Keel', icon: '⚓', rarity: 'rare', locked: true,
+    desc: 'Combos last 0.6s longer. At 30 combo or higher, take 20% less damage.',
+    mods: [{ stat: 'comboWindow', add: 0.6 }, { stat: 'comboGuard', add: 0.2 }] },
+  { id: 'pole_star', name: 'North Star', icon: '🌟', rarity: 'legendary', locked: true,
+    desc: 'Launch with 12 momentum and deal +35% damage to enemies in the upper field.',
+    mods: [{ stat: 'momentumStart', add: 12 }, { stat: 'farDamage', add: 0.35 }] },
 ];
 
 export const RELIC_MAP: Record<string, RelicDef> = Object.fromEntries(RELICS.map((r) => [r.id, r]));

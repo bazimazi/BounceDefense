@@ -117,6 +117,31 @@ export interface Profile {
   rifts: number;
   /** Arcade records: Trickshot stars and the Siege record. */
   arcade: ArcadeRecord;
+  /** Each expedition and difficulty has an independent checkpoint. */
+  expeditions: Record<string, ExpeditionRecord>;
+  lastExpedition: string;
+}
+
+export interface ExpeditionRecord {
+  wins: number;
+  diverse: boolean;
+  /** Each winning core and its route upgrade, in order. */
+  crew: { core: string; upgrade: string }[];
+  /** Relics held at the end of the last won leg. */
+  relics: string[];
+}
+
+export interface ExpeditionChoice {
+  chart: string;
+  route: number;
+  core: string;
+  carry?: string;
+}
+
+export interface ExpeditionLeg extends ExpeditionChoice {
+  leg: number;
+  crossing: number;
+  upgrades: string[];
 }
 
 export interface ArcadeRecord {
@@ -232,8 +257,9 @@ export interface RunSummary {
   /** Seconds survived after continuing into Endless. */
   endlessTime?: number;
   ascension?: number;
-  /** Set for Gauntlet, Descent and Rift runs; Standard runs leave it out. */
-  mode?: 'gauntlet' | 'descent' | 'rift';
+  /** Standard runs leave the mode out. */
+  mode?: 'gauntlet' | 'descent' | 'rift' | 'expedition';
+  expedition?: ExpeditionLeg;
   /** Descent depth played (Descent runs only). */
   depth?: number;
   /** Rift number played (Rift runs only, 1-based). */

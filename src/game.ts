@@ -6,7 +6,7 @@ import { createDebugPanel } from './debug/debug';
 import { applyRun, researchFlags, runConfig } from './meta/progress';
 import { hasSave, loadProfile, safeLocalStorage, saveProfile } from './meta/profile';
 import { detectLanguage, setLanguage, t as i18n } from './i18n';
-import type { Profile } from './meta/types';
+import type { ExpeditionChoice, Profile } from './meta/types';
 import { Renderer } from './render/renderer';
 import { botChoose, botStep, defaultConfig, FULL_POOL } from './sim/bot';
 import { buildName } from './sim/build';
@@ -29,6 +29,7 @@ export interface RunOptions {
   ascension?: number;
   /** The Gauntlet (every boss back to back) or the Descent instead of a Standard run. */
   mode?: RunMode;
+  expedition?: ExpeditionChoice;
   /** Descent depth. */
   depth?: number;
   /** Rift number (1-based). */
@@ -48,6 +49,7 @@ export class Game {
   /** Debug-panel time scale; multiplies every simulation and effect step. */
   timeScale = 1;
   private demo: World | null = null;
+  private demoFrozen = false;
   /** The arena Home has selected; the attract demo plays there. */
   private demoArena: string | null = null;
   private demoRng = new Rng(99);
@@ -95,7 +97,10 @@ export class Game {
   }
 
   start(): void {
-    const onResize = () => this.ui.layout(this.renderer.resize());
+    const onResize = () => {
+      this.demoFrozen = false;
+      this.ui.layout(this.renderer.resize());
+    };
     window.addEventListener('resize', onResize);
     window.addEventListener('orientationchange', onResize);
     onResize();
@@ -137,6 +142,7 @@ export class Game {
   }
 
   applySettings(): void {
+    this.demoFrozen = false;
     const s = this.profile.settings;
     setLanguage(s.language);
     this.audio.setVolumes(s.sfx, s.music);
@@ -175,6 +181,10 @@ export class Game {
   /** Results' Play Again: the same arena, difficulty and pacts, straight into a new run. */
   replay(): void {
     const opts = this.runOpts;
+    if (opts?.mode === 'expedition') {
+      this.ui.expeditionSheet();
+      return;
+    }
     if (opts && isArcadeMode(opts.mode)) {
       this.startRun({ ...opts, pacts: [] });
       return;
@@ -220,6 +230,7 @@ export class Game {
   }
 
   private newDemo(): void {
+    this.demoFrozen = false;
     this.renderer.reset();
     const arenas = ['proving', 'foundry', 'rift', 'blight', 'spire', 'citadel'];
     this.demo = new World(defaultConfig({
@@ -230,6 +241,7 @@ export class Game {
   }
 
   startRun(opts: RunOptions): void {
+    if (this.demoFrozen) this.renderer.quality.restart();
     this.audio.unlock();
     this.audio.startMusic();
     this.runOpts = opts;
@@ -262,7 +274,7 @@ export class Game {
     if (w.arcade?.kind === 'trickshot' && stage) w.banner(stage.name.toUpperCase(), CHAPTER_MAP[stage.chapter]?.color ?? '#7ef0d2', stage.tip);
     else if (w.arcade?.kind === 'rebound') w.banner(i18n('arcade.rebound').toUpperCase(), '#7ef0d2', i18n('arcade.reboundTip'));
     else if (w.arcade) w.banner(i18n('arcade.siege').toUpperCase(), '#ffd166', i18n('arcade.siegeDesc'));
-    else if (!cfg.tutorial) w.banner(w.arena.name.toUpperCase(), w.arena.theme.accent, opts.daily ? i18n('fx.dailySub', { difficulty: w.diff.name }) : diffName);
+    else if (!cfg.tutorial) w.banner(w.arena.name.toUpperCase(), w.arena.theme.accent, cfg.expedition ? i18n('exp.leg', { n: cfg.expedition.leg }) : opts.daily ? i18n('fx.dailySub', { difficulty: w.diff.name }) : diffName);
     w.bus.on('levelUp', () => this.ui.levelUp(w));
     w.bus.on('over', ({ victory }) => {
       if (w.arcade) this.finishRun();
@@ -498,6 +510,16 @@ export class Game {
     if (!w) return;
 
     if (this.mode === 'menu' && this.demo) {
+      // Keep the last painted frame behind menus. Never simulate missed time on return.
+      if (!this.ui.demoVisible) {
+        if (!this.demoFrozen) this.renderer.draw(this.demo, false);
+        this.demoFrozen = true;
+        return;
+      }
+      if (this.demoFrozen) {
+        this.renderer.quality.restart();
+        this.demoFrozen = false;
+      }
       // attract mode: an autoplayer shows off the game behind the menus
       if (this.demo.state === 'levelup') this.demo.choose(botChoose(this.demo, this.demoRng, 'focused'));
       if (this.demo.state === 'over' || this.demo.time > 240) this.newDemo();

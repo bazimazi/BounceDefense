@@ -12,13 +12,14 @@ import {
 import { ASCENSION_REWARD, ASCENSION_TIER, MAX_ASCENSION, ascensionCap, ascensionDifficulty } from '../data/ascension';
 import { DEPTH_MILESTONES, DESCENT, STAR_MAP, aetherFor, fortuneMult, type StarCurrency } from '../data/descent';
 import { RIFTS, SIGIL_MAP, riftAt, sigilTotals, sigilsFor } from '../data/rifts';
-import { CONTRACTS, CONTRACT_MAP, DAILY_CONTRACTS, contractMinDifficulty, contractRewards, contractTarget } from '../data/contracts';
+import { CONTRACTS, CONTRACT_MAP, DAILY_CONTRACTS, contractMinDifficulty, contractRewards, contractTarget, relicsFound } from '../data/contracts';
 import { DEFAULT_UNLOCKED_RELICS, RELIC_MAP } from '../data/relics';
 import { EVENT_MAP } from '../data/arenas';
 import { EVOLUTION_MAP, REACTION_MAP, SYNERGY_MAP } from '../data/synergies';
 import { DEFAULT_UNLOCKED_UPGRADES, UPGRADE_MAP } from '../data/upgrades';
 import type { RunConfig, RunMode } from '../sim/world';
-import type { ContractSlot, DiscoveryCat, Profile, RunSummary, Unlock } from './types';
+import type { ContractSlot, DiscoveryCat, ExpeditionChoice, Profile, RunSummary, Unlock } from './types';
+import { advanceExpedition, resolveExpedition, type ExpeditionResult } from './expeditions';
 import { normalizeTalents } from '../data/talents';
 import { talentProgress, talentWins } from './talents';
 
@@ -310,10 +311,11 @@ export function echoCore(p: Profile, core: string): string | undefined {
   return best;
 }
 
-export function runConfig(p: Profile, opts: { arena: string; difficulty: number; pacts: string[]; seed: number; daily?: boolean; ascension?: number; mode?: RunMode; depth?: number; rift?: number }): RunConfig {
+export function runConfig(p: Profile, opts: { arena: string; difficulty: number; pacts: string[]; seed: number; daily?: boolean; ascension?: number; mode?: RunMode; depth?: number; rift?: number; expedition?: ExpeditionChoice }): RunConfig {
   const l = p.loadout;
   const flags = researchFlags(p);
-  const core = p.unlockedCores.includes(l.core) ? l.core : 'striker';
+  const plan = opts.mode === 'expedition' && !opts.daily ? resolveExpedition(p, opts.difficulty, opts.expedition) : undefined;
+  const core = plan?.expedition.core ?? (p.unlockedCores.includes(l.core) ? l.core : 'striker');
   // The Gauntlet needs every classic boss beaten, never runs the daily seed, and keeps the Ascension ladder out.
   const gauntlet = opts.mode === 'gauntlet' && !opts.daily && gauntletUnlocked(p);
   // The Descent needs an Eternity win and is always played on Eternity, at a depth already opened.
@@ -323,11 +325,11 @@ export function runConfig(p: Profile, opts: { arena: string; difficulty: number;
   const difficulty = depth || rift ? DESCENT.tier : opts.difficulty;
   return {
     seed: opts.seed,
-    arena: opts.arena,
+    arena: plan?.arena ?? opts.arena,
     difficulty,
     core,
     parts: [l.shell, l.impact, l.momentum].filter((id) => isPartUnlocked(p, id)),
-    pacts: opts.pacts.filter((id) => PACT_MAP[id] && (!PACT_MAP[id].flag || flags.includes(PACT_MAP[id].flag!))),
+    pacts: plan?.pacts ?? opts.pacts.filter((id) => PACT_MAP[id] && (!PACT_MAP[id].flag || flags.includes(PACT_MAP[id].flag!))),
     workshop: { ...p.workshop },
     talents: normalizeTalents(p.talents, talentProgress(p).total, talentWins(p)),
     pool: upgradePool(p),
@@ -336,11 +338,12 @@ export function runConfig(p: Profile, opts: { arena: string; difficulty: number;
     known: Object.fromEntries(Object.entries(p.discoveries).map(([k, v]) => [k, [...v]])),
     tutorial: !p.tutorialDone,
     daily: opts.daily,
-    ascension: difficulty >= ASCENSION_TIER && !gauntlet && !depth && !rift ? Math.max(0, Math.min(p.ascension, ascensionCap(difficulty), Math.floor(opts.ascension ?? 0))) : 0,
+    ascension: difficulty >= ASCENSION_TIER && !gauntlet && !depth && !rift && !plan ? Math.max(0, Math.min(p.ascension, ascensionCap(difficulty), Math.floor(opts.ascension ?? 0))) : 0,
     relicPool: relicPool(p),
     bossLore: Object.values(p.bossKills).filter((n) => n > 0).length,
     echoCore: echoCore(p, core),
-    mode: gauntlet ? 'gauntlet' : depth ? 'descent' : rift ? 'rift' : 'standard',
+    mode: plan ? 'expedition' : gauntlet ? 'gauntlet' : depth ? 'descent' : rift ? 'rift' : 'standard',
+    ...(plan ? { expedition: plan.expedition } : {}),
     awakening: p.awakening[core] ?? 0,
     ...(depth ? { depth } : {}),
     ...(rift ? { rift } : {}),
@@ -642,6 +645,8 @@ export function nextGoals(p: Profile, n = 3): Goal[] {
 
 // ------------------------------------------------------------------ applying a run
 export interface RunReport {
+  expedition?: ExpeditionResult;
+  expeditionUnlocked: boolean;
   rewards: RunRewards;
   unlocks: string[];
   discoveries: { cat: DiscoveryCat; id: string; name: string }[];
@@ -671,6 +676,7 @@ export function applyRun(p: Profile, s: RunSummary, discoveries: { cat: Discover
   const arenasBefore = ARENAS.filter((a) => isArenaUnlocked(p, a.id)).map((a) => a.id);
   const diffBefore = maxDifficulty(p);
   const challengeCtx = { hardestOpen: diffBefore, ascensionOpen: p.ascension };
+  const expedition = advanceExpedition(p, s);
   const st = p.stats;
 
   // ---- lifetime stats
@@ -694,7 +700,7 @@ export function applyRun(p: Profile, s: RunSummary, discoveries: { cat: Discover
   st.poisonKills += s.poisonKills ?? 0;
   st.starfalls += s.starfalls ?? 0;
   st.goldenCaught += s.goldenCaught;
-  st.relicsFound += s.relics?.length ?? 0;
+  st.relicsFound += relicsFound(s);
   s.bossesDefeated.forEach((b, i) => {
     p.bossKills[b] = (p.bossKills[b] ?? 0) + 1;
     analytics.emit('BossDefeated', { id: b, fightTime: s.bossFightTimes[i] ?? 0 });
@@ -737,7 +743,7 @@ export function applyRun(p: Profile, s: RunSummary, discoveries: { cat: Discover
       p.descent.open = open;
       analytics.emit('DepthCleared', { depth: d });
     }
-  } else if (s.victory) {
+  } else if (s.victory && s.mode !== 'expedition') {
     p.cleared[s.arena] = Math.max(p.cleared[s.arena] ?? -1, s.difficulty);
     analytics.emit('ArenaCompleted', { arena: s.arena, difficulty: s.difficulty });
     // Abyss opens Ascension 1; winning at the highest open level (Abyss or harder) opens the next.
@@ -814,6 +820,7 @@ export function applyRun(p: Profile, s: RunSummary, discoveries: { cat: Discover
   }
   const contracts = counted ? progressContracts(p, s, now, push) : [];
   depthMilestones.forEach(push);
+  expedition?.rewards.forEach(push);
   const after = masteryLevel(p.mastery[s.core]);
   const masteryTexts: string[] = [];
   for (const r of masteryRewards(s.core)) {
@@ -861,6 +868,8 @@ export function applyRun(p: Profile, s: RunSummary, discoveries: { cat: Discover
   if (unlocks.length) p.runsSinceUnlock = 0;
 
   return {
+    expedition,
+    expeditionUnlocked: diffBefore === 0 && diffAfter > 0,
     rewards,
     unlocks,
     discoveries: found,

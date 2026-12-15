@@ -385,10 +385,23 @@ Arcade runs pay their own rewards (no Mastery, contracts or achievements) and sh
 
 ### Long-term progression
 
+- **Expeditions.** After your first Standard victory, open **Run setup** or **Goals** and choose
+  **Expeditions**. Solar Flare, Stormfront and Iron Orbit each have independent three-battle
+  checkpoints on every difficulty you've cleared. Pick one of two routes before each battle.
+  Each offers an opening upgrade and a Risk Pact. The last battle adds a second pact.
+  Winning keeps the route upgrade through the remaining stages and lets you bring one compatible
+  relic into the next battle. Losing or abandoning a battle leaves your checkpoint intact.
+  The core picker suggests an unused core and keeps your Armory loadout unchanged.
+  The first finish on each chart and tier earns Cores and a seal. Win the three stages with three
+  different cores for a second seal and Research. The 60 seals unlock three relics and five trails.
+  Replays draw fresh routes and keep normal battle rewards, Mastery and contract credit.
+  Only Standard victories advance the difficulty and Ascension ladders.
+  Run `npm run test:ui:expeditions` against a preview server to check the touch and save flow.
+
 - **Relics.** The mini-boss and every boss leave a relic cache: pick one of three relics (four with
   Relic Lore research) or take coins. Relics are strong, distinct twists (Phoenix Feather, War Drum,
   Meteor Core, Cursed Crown…) and are never offered twice in a run. Twenty-one start in the pool; the
-  rest unlock through achievements, challenges and Pilot Rank. The Codex records each one found.
+  rest unlock through achievements, challenges, Pilot Rank and Expeditions. The Codex records each one found.
 - **Poison.** A fourth element that stacks (12 by default), ticks through armor, spreads with
   Contagion and reacts with the other three: fire ignites it (Combustion), freezing rots armor
   (Necrosis), lightning stuns and carries it down the chain (Neurotoxin). Golems and Insulators are

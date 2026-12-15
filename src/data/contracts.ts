@@ -1,6 +1,11 @@
 import { localize } from '../i18n/content';
 import type { Profile, RunSummary, Unlock } from '../meta/types';
 
+/** A relic brought from an earlier leg is held again, but was only found once. */
+export function relicsFound(s: RunSummary): number {
+  return s.relics?.filter(id => id !== s.expedition?.carry).length ?? 0;
+}
+
 /**
  * Contracts: three daily jobs and one weekly job, drawn from this pool by a date seed so every
  * player gets the same board. Progress accumulates over every run played that day (or week)
@@ -50,7 +55,7 @@ export const CONTRACTS: ContractDef[] = [
   { id: 'golden', icon: '✨', desc: 'Catch {n} golden wisps', value: (s) => s.goldenCaught, mode: 'sum', daily: 2, weekly: 12, scale: 'fixed' },
   { id: 'level', icon: '⬆️', desc: 'Reach level {n} in a run', value: (s) => s.level, mode: 'max', daily: 18, weekly: 28, scale: 'level' },
   { id: 'survive', icon: '⏱️', desc: 'Survive {n} seconds in one run', value: (s) => Math.floor(s.time), mode: 'max', daily: 360, weekly: 700, scale: 'time' },
-  { id: 'relics', icon: '🏺', desc: 'Find {n} relics', value: (s) => s.relics?.length ?? 0, mode: 'sum', daily: 2, weekly: 15, scale: 'soft' },
+  { id: 'relics', icon: '🏺', desc: 'Find {n} relics', value: relicsFound, mode: 'sum', daily: 2, weekly: 15, scale: 'soft' },
   { id: 'evolve', icon: '🧬', desc: 'Evolutions to reach: {n}', value: (s) => s.evolutions.length, mode: 'sum', daily: 1, weekly: 6, scale: 'fixed' },
   { id: 'barrels', icon: '🛢️', desc: 'Detonate {n} barrels', value: (s) => s.barrelsExploded, mode: 'sum', daily: 12, weekly: 90, scale: 'soft', available: unlockedArena('foundry') },
   { id: 'runs', icon: '🎮', desc: 'Runs to play: {n}', value: () => 1, mode: 'sum', daily: 3, weekly: 15, scale: 'fixed' },
