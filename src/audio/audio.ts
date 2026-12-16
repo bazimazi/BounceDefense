@@ -7,6 +7,7 @@ type Wave = OscillatorType;
 
 export class AudioEngine {
   private ctx: AudioContext | null = null;
+  private background = false;
   private master!: GainNode;
   private sfxBus!: GainNode;
   private musicBus!: GainNode;
@@ -24,6 +25,7 @@ export class AudioEngine {
   private musicFilter!: BiquadFilterNode;
 
   unlock(): void {
+    if (this.background) return;
     if (this.ctx) {
       // Firefox rejects a pending resume when the page unloads; that is not an error.
       if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
@@ -31,8 +33,20 @@ export class AudioEngine {
     }
     const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AC) return;
-    const ctx = new AC();
-    this.ctx = ctx;
+    // WebViews can deny audio resources. Never leave a half-built graph in the frame loop.
+    let ctx: AudioContext | undefined;
+    try {
+      ctx = new AC();
+      this.connect(ctx);
+      this.ctx = ctx;
+      this.setVolumes(this.sfxVolume, this.musicVolume);
+    } catch {
+      this.ctx = null;
+      ctx?.close().catch(() => {});
+    }
+  }
+
+  private connect(ctx: AudioContext): void {
     this.comp = ctx.createDynamicsCompressor();
     this.comp.threshold.value = -18;
     this.comp.knee.value = 16;
@@ -70,15 +84,15 @@ export class AudioEngine {
     this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
     const d = this.noise.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-    this.setVolumes(this.sfxVolume, this.musicVolume);
   }
 
   /** Silences everything while the app is in the background (phones keep WebAudio running otherwise). */
   setBackground(hidden: boolean): void {
+    this.background = hidden;
     const ctx = this.ctx;
-    if (!ctx) return;
-    if (hidden && ctx.state === 'running') ctx.suspend().catch(() => {});
-    else if (!hidden && ctx.state === 'suspended') ctx.resume().catch(() => {});
+    if (!ctx || ctx.state === 'closed') return;
+    // Queue both transitions even on a quick app switch. The previous request may still be pending.
+    (hidden ? ctx.suspend() : ctx.resume()).catch(() => {});
   }
 
   setVolumes(sfx: number, music: number): void {
@@ -181,9 +195,18 @@ export class AudioEngine {
         this.chime(660 * p, .38, .17 * v);
         this.chime(990 * p, .24, .05 * v, .045);
         break;
+      case 'charged':
+        this.chime(880, .12, .09 * v);
+        this.chime(1320, .15, .055 * v, .035);
+        break;
       case 'power':
         this.tone('triangle', 220, 880, .16, .2 * v);
         this.hiss(.12, .12 * v, 'highpass', 800, 3200);
+        break;
+      case 'parry':
+        this.tone('triangle', 260, 520, .085, .18 * v);
+        this.chime(1046, .32, .14 * v, .04);
+        this.chime(1568, .26, .07 * v, .09);
         break;
       case 'recall':
         this.tone('sine', 1100, 220, .3, .16 * v);
@@ -376,7 +399,7 @@ export class AudioEngine {
 
   private schedule(): void {
     const ctx = this.ctx;
-    if (!ctx || this.musicVolume <= 0) return;
+    if (!ctx || this.musicVolume <= 0 || this.background) return;
     const bpm = this.boss ? 138 : 118 + this.intensity * 12;
     const sixteenth = 60 / bpm / 4;
     const energy = Math.max(0, Math.min(1, this.intensity));

@@ -121,10 +121,19 @@ export const TIER_SPEED = [1, 1, 1.05, 1.15, 1.2];
 export const COMBO_MILESTONES = [10, 25, 50, 100, 150, 200, 300];
 export const POWER_START = 0.55;
 export const POWER_END = 0.95;
+export const STREAM_START = 1.15;
+export const POWER_MOMENTUM = 5;
 /** Level-ups with only Repair and Salvage left resolve on their own: Repair below this share of the hull. */
 export const AUTO_REPAIR_BELOW = 0.85;
 /** Default Tactical Recall cooldown; builds change it through the `recallCooldown` stat. */
 export const RECALL_COOLDOWN = 10;
+/** Last stretch of a hostile shot's flight in which Recall can block it. */
+export const PARRY_WINDOW = .8;
+export const PARRY_SURGE = 12;
+
+export function timeToLine(p: Projectile): number {
+  return p.alive && p.vy > 0 && p.y < DEFENSE_Y ? (DEFENSE_Y - p.y) / p.vy : Infinity;
+}
 /** A tier's `lateHp` ramps in from this run time over LATE_HP_RAMP seconds. */
 export const LATE_HP_START = 60;
 export const LATE_HP_RAMP = 360;
@@ -287,7 +296,10 @@ export class World {
   recallCooldown = 0;
   powerShots = 0;
   recalls = 0;
+  parried = 0;
   aim = { active: false, dx: 0, dy: -1, holdTime: 0, streamed: false };
+  private streamEligible = false;
+  private returnShot: { ball: Ball; powered: boolean } | null = null;
 
   combo = { count: 0, timer: 0, lastId: -1, same: 0, nextMilestone: 0 };
   surge = { charge: 0, max: 140, active: 0 };
@@ -744,6 +756,7 @@ export class World {
       return;
     }
     this.draft = 'relic';
+    this.cancelAim();
     this.state = 'levelup';
     this.bus.emit('levelUp', { offers: this.offers });
   }
@@ -995,14 +1008,21 @@ export class World {
     if (this.state !== 'playing' || this.endTimer >= 0) return;
     // A Siege volley keeps the angle it was fired at: no re-aiming until every ball is home.
     if (this.arcade?.kind === 'siege' && !this.arcade.canFire()) return;
+    this.returnShot = null;
+    this.streamEligible = !this.arcade && this.balls.some(b => b.kind === 'main' && !b.dead);
     this.aim.active = true;
     this.aim.holdTime = 0;
     this.aim.streamed = false;
   }
 
+  /** The quarter-second return arc also accepts a release for the next ball home. */
+  canAimShot(): boolean {
+    return this.hand > 0 || (!this.arcade && this.balls.some(b => !b.dead && b.kind === 'main' && b.state === 'returning'));
+  }
+
   isPowerWindow(): boolean {
-    return this.aim.active && !this.aim.streamed && this.hand > 0 &&
-      this.aim.holdTime >= POWER_START && this.aim.holdTime <= POWER_END;
+    return !this.arcade && this.aim.active && !this.aim.streamed &&
+      this.aim.holdTime >= POWER_START && this.aim.holdTime <= POWER_END && this.canAimShot();
   }
 
   release(): void {
@@ -1017,12 +1037,21 @@ export class World {
       return;
     }
     if (this.hand > 0) this.powerQueue = this.isPowerWindow() ? this.hand : 0;
+    else {
+      // Never bank a stray tap for a ball still in flight, or fire a whole recalled volley.
+      let first: Ball | undefined;
+      for (const b of this.balls) {
+        if (b.kind === 'main' && !b.dead && b.state === 'returning' && (!first || b.returnT > first.returnT)) first = b;
+      }
+      if (first) this.returnShot = { ball: first, powered: this.isPowerWindow() };
+    }
     this.aim.active = false;
     this.launchQueue = Math.max(this.launchQueue, this.hand);
   }
 
   cancelAim(): void {
     this.aim.active = false;
+    this.returnShot = null;
   }
 
   canSurge(): boolean {
@@ -1041,11 +1070,36 @@ export class World {
       this.balls.some(b => b.kind === 'main' && b.state === 'flight' && !b.dead);
   }
 
+  canParry(): boolean {
+    return !this.arcade && this.projectiles.some(p => timeToLine(p) <= PARRY_WINDOW) && this.canRecall();
+  }
+
+  /** Spend the usual recall and give up the volley. Only imminent shots are stopped. */
+  private parry(): void {
+    let blocked = 0;
+    for (const p of this.projectiles) {
+      if (timeToLine(p) > PARRY_WINDOW) continue;
+      p.alive = false;
+      if (++blocked > 6) continue;
+      this.emit({ t: 'ring', x: p.x, y: p.y, r: 38, color: '#88ffdf' });
+      this.emit({ t: 'burst', x: p.x, y: p.y, n: 12, speed: 170, color: '#88ffdf' });
+    }
+    if (!blocked) return;
+    this.parried += blocked;
+    // A spread attack rewards one timing decision, regardless of projectile count.
+    this.chargeSurge(PARRY_SURGE);
+    this.emit({ t: 'sfx', name: 'parry' });
+    this.emit({ t: 'text', x: LAUNCHER_X, y: DEFENSE_Y - 32, text: t('fx.parry', { n: blocked }), color: '#88ffdf' });
+    this.emit({ t: 'beam', x0: 14, y0: DEFENSE_Y, x1: W - 14, y1: DEFENSE_Y, color: '#88ffdf' });
+  }
+
   activateRecall(): void {
     if (!this.canRecall()) return;
+    if (!this.arcade && this.projectiles.length) this.parry();
     this.recallCooldown = this.build.stats.recallCooldown;
     const spark = this.build.has('quick_recall');
     this.recalls++;
+    this.returnShot = null;
     this.launchQueue = 0;
     this.powerQueue = 0;
     for (const b of this.balls) {
@@ -1125,6 +1179,7 @@ export class World {
       this.emit({ t: 'sfx', name: pick.kind === 'heal' ? 'pickup' : 'coin', vol: 0.6 });
       return;
     }
+    this.cancelAim();
     this.bus.emit('levelUp', { offers: this.offers });
   }
 
@@ -1348,11 +1403,19 @@ export class World {
     this.updateEvent(dt);
 
     // launching
+    if (this.returnShot && this.returnShot.ball.dead) {
+      if (this.hand > 0 && this.endTimer < 0) {
+        this.launchQueue = 1;
+        this.powerQueue = this.returnShot.powered ? 1 : 0;
+      }
+      this.returnShot = null;
+    }
     if (this.aim.active) {
       this.aim.holdTime += dt;
+      if (this.aim.holdTime - dt < POWER_START && this.isPowerWindow()) this.emit({ t: 'sfx', name: 'charged' });
       // Holding keeps a stream going: balls returning mid-hold are re-fired along the aim.
       // A fresh press never fires on its own, so aiming is always deliberate.
-      if (this.aim.holdTime > 1.15 && this.hand > 0 && this.balls.some((b) => b.kind === 'main')) {
+      if (this.streamEligible && this.aim.holdTime > STREAM_START && this.hand > 0) {
         this.aim.streamed = true;
         this.powerQueue = 0;
         this.launchQueue = Math.max(this.launchQueue, this.hand);
@@ -1471,7 +1534,7 @@ export class World {
         this.powerShots++;
         b.powered = true;
         b.dmgMult *= 1.45;
-        b.momentum += 5 * st.momentumGain;
+        b.momentum += POWER_MOMENTUM * st.momentumGain;
         this.emit({ t: 'ring', x: LAUNCHER_X, y: LAUNCHER_Y, r: 62, color: '#ffe3a3' });
         this.emit({ t: 'text', x: LAUNCHER_X, y: LAUNCHER_Y - 55, text: t('fx.powerShot'), color: '#ffe3a3' });
         this.emit({ t: 'sfx', name: 'power' });
@@ -1721,6 +1784,7 @@ export class World {
     if (this.endTimer >= 0 || this.state === 'over') return;
     // Endless follows a won run: falling there ends the run but keeps the victory.
     this.victory = victory || this.director.endless;
+    this.cancelAim();
     this.endTimer = victory ? 2.5 : 1.2;
     this.emit({ t: 'slowmo', dur: this.endTimer, scale: 0.3 });
     if (!victory) {
@@ -1753,7 +1817,7 @@ export class World {
       kills: r.kills, eliteKills: r.eliteKills, bossesDefeated: r.bossesDefeated, bossFightTimes: r.bossFightTimes,
       bossNoDamage: r.bossNoDamage && r.bossesDefeated.length > 0,
       damageDealt: r.damageDealt, damageTaken: r.damageTaken, healed: r.healed, bestCombo: r.bestCombo,
-      powerShots: this.powerShots, starfalls: this.resonance.completed, recalls: this.recalls,
+      powerShots: this.powerShots, starfalls: this.resonance.completed, recalls: this.recalls, parried: this.parried,
       maxWallChain: r.maxWallChain, maxBounceChain: r.maxBounceChain, maxBallsInFlight: r.maxBallsInFlight,
       maxBallsOwned: r.maxBallsOwned, maxMomentumTier: r.maxMomentumTier, fireKills: r.fireKills,
       lightningKills: r.lightningKills, explosionKills: r.explosionKills, bleedKills: r.bleedKills,

@@ -8,7 +8,11 @@ import assert from 'node:assert/strict';
 import { uiHelpers } from './ui-helpers.mjs';
 
 const pkg = process.env.PKG ?? 'games.bazimazi.bouncedefense.debug';
-const [device] = await _android.devices();
+const devices = await _android.devices();
+const device = devices.find(d => d.serial() === process.env.ANDROID_SERIAL) ??
+  (!process.env.ANDROID_SERIAL && devices.length === 1 ? devices[0] : undefined);
+for (const other of devices) if (other !== device) await other.close();
+if (!device && devices.length) throw new Error('Set ANDROID_SERIAL to the test device. This test resets the debug save.');
 if (!device) throw new Error('No Android device or emulator found by adb.');
 const checks = [];
 try {
@@ -19,7 +23,8 @@ try {
   page.setDefaultTimeout(15000);
   const errors = [];
   page.on('pageerror', e => errors.push(String(e)));
-  await page.waitForFunction(() => window.game);
+  // Cold WebView startup under software emulation can outlast the interaction timeout.
+  await page.waitForFunction(() => window.game, undefined, { timeout: 60000 });
   await page.evaluate(() => localStorage.clear());
   await page.reload();
   await page.waitForFunction(() => window.game);
@@ -28,7 +33,8 @@ try {
   // Count the presses the game receives from MainActivity, so the bridge is known to be in use.
   await page.evaluate(() => { window.__bridge = 0; document.addEventListener('backbutton', () => window.__bridge++, true); });
 
-  const [screenW, screenH] = (await device.shell('wm size')).toString().match(/(\d+)x(\d+)\s*$/m).slice(1).map(Number);
+  // With a display override, the final line is the active input coordinate space.
+  const [screenW, screenH] = (await device.shell('wm size')).toString().match(/(\d+)x(\d+)\s*$/).slice(1).map(Number);
   /** A real touchscreen tap on an element: the WebView fills the screen below any cutout. */
   const tap = async locator => {
     await ready(); await locator.scrollIntoViewIfNeeded();
@@ -40,7 +46,15 @@ try {
   };
   const settle = async () => { await page.waitForTimeout(500); await ready(); };
   const back = async () => { await ready(); await device.shell('input keyevent KEYCODE_BACK'); await settle(); };
-  const swipeBack = async () => { await ready(); await device.shell(`input swipe 2 ${screenH >> 1} ${screenW >> 2} ${screenH >> 1} 120`); await settle(); };
+  const swipeBack = async () => {
+    await ready();
+    const before = await page.evaluate(() => window.__bridge);
+    // Let Android sample the drag even under software rendering. Require exactly one native Back.
+    await device.shell(`input swipe 1 ${screenH >> 1} ${screenW >> 1} ${screenH >> 1} 300`);
+    await page.waitForFunction(n => window.__bridge > n, before);
+    await settle();
+    assert.equal(await page.evaluate(() => window.__bridge), before + 1);
+  };
   const state = () => page.evaluate(() => ({ paused: window.game.paused, run: !!window.game.world, synced: window.game.ui.navigation.current.depth === history.state.depth }));
   const mark = text => checks.push(text);
 
@@ -56,6 +70,26 @@ try {
     if (s.paused) await back();
   }
   mark('Back pauses and resumes; double Back at 60/250 ms never leaves the app or the run');
+
+  await page.evaluate(() => {
+    window.__run = window.game.world;
+    document.addEventListener('bd-pause', () => {
+      if (window.game.paused) window.__pausedAt = window.__run.time;
+    }, { once: true });
+  });
+  await device.shell('input keyevent KEYCODE_HOME');
+  // Background WebViews can suspend timers, including Playwright's in-page poller.
+  await page.waitForTimeout(2000);
+  assert.equal(await focused(), false);
+  await device.shell(`am start -n ${pkg}/games.bazimazi.bouncedefense.MainActivity`);
+  await page.waitForFunction(() => !document.hidden);
+  await ready();
+  const pausedTime = await page.evaluate(() => window.__pausedAt);
+  assert.equal(typeof pausedTime, 'number', 'Activity paused the world before leaving');
+  assert.ok(await page.evaluate(t => window.game.paused && window.game.world === window.__run && window.game.world.time === t, pausedTime));
+  await back();
+  await page.waitForFunction(t => !window.game.paused && window.game.world.time > t, pausedTime);
+  mark('Android Home pauses the run and returning resumes the same world on request');
 
   await page.evaluate(() => { const g = window.game; g.profile.tutorialDone = true; g.profile.coins = 50000; g.profile.cleared.proving = 2; g.profile.bossKills.fortress = 1; g.save(); g.finishRun(true); });
   await ready();
@@ -89,8 +123,18 @@ try {
   const bridged = await page.evaluate(() => window.__bridge);
   assert.ok(bridged > 20, `MainActivity forwards Back to the game (${bridged} presses)`);
   assert.deepEqual(errors, []);
-  await device.shell('input keyevent KEYCODE_BACK'); await page.waitForTimeout(1500).catch(() => {});
-  assert.equal(await focused(), false, 'Back from Battle leaves the app');
-  mark(`${bridged} presses reached the game through MainActivity; Back from Battle leaves the app`);
+  for (let i = 0; i < 3; i++) {
+    await device.shell('input keyevent KEYCODE_BACK');
+    await page.waitForTimeout(2000);
+    assert.equal(await focused(), false, 'Back from Battle leaves the app');
+    if (i === 2) break;
+    await device.shell(`am start -n ${pkg}/games.bazimazi.bouncedefense.MainActivity`);
+    await page.waitForFunction(() => !window.game.background);
+    await ready();
+    assert.equal(await isHome(), true);
+    assert.equal(await page.evaluate(() => window.__bridge), bridged + i + 1, 'same WebView returned');
+  }
+  assert.deepEqual(errors, []);
+  mark(`${bridged + 3} Back events reached the game, including three exits and two warm returns`);
   console.log(`android (${device.model()}): Back passed\n  ${checks.join('\n  ')}`);
 } finally { await device.close(); }

@@ -132,8 +132,7 @@ function drawPlates(ctx: CanvasRenderingContext2D, arena: ArenaDef): void {
 }
 
 /**
- * Static arena architecture is baked once, keeping the live effects inexpensive. The playfield
- * bakes at twice the world resolution so the floor stays crisp on high-density phone screens.
+ * Static arena architecture is baked once at the density needed by its destination.
  */
 export function createArenaSurface(arena: ArenaDef, scale = 1): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
@@ -249,6 +248,7 @@ export function createArenaSurface(arena: ArenaDef, scale = 1): HTMLCanvasElemen
   ctx.shadowOffsetY = canvas.width / W * 1.4;
   ctx.shadowBlur = canvas.width / W;
   ctx.drawImage(etch, 0, 0);
+  etch.width = 0; // Release the full-size scratch surface before the next arena.
   ctx.restore();
 
   ctx.save();
@@ -389,6 +389,11 @@ function drawDeck(ctx: CanvasRenderingContext2D, arena: ArenaDef): void {
 }
 
 const fogArt = new Map<string, HTMLCanvasElement>();
+export function clearArenaArt(): void {
+  grain = null;
+  fogArt.clear();
+}
+
 const FOG = 128;
 /** Tileable fractal value noise in one color: slow banks of haze that drift over the floor. */
 function fogTile(color: string): HTMLCanvasElement {
@@ -473,31 +478,7 @@ export function drawArenaAtmosphere(ctx: CanvasRenderingContext2D, arena: ArenaD
     seamRunners(ctx, arena, time);
     ctx.globalCompositeOperation = 'source-over';
   }
-  // Volumetric shafts from the overhead rig drift slowly across the floor.
-  ctx.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < 3; i++) {
-    const sway = Math.sin(time * .09 + i * 2.1) * 50;
-    const x = 90 + i * 180 + sway;
-    const shaft = ctx.createLinearGradient(x - 60, FIELD_TOP, x + 40, DEFENSE_Y);
-    shaft.addColorStop(0, color + '0e'); shaft.addColorStop(.6, color + '04'); shaft.addColorStop(1, color + '00');
-    ctx.fillStyle = shaft;
-    ctx.beginPath();
-    ctx.moveTo(x - 40, FIELD_TOP); ctx.lineTo(x + 20, FIELD_TOP);
-    ctx.lineTo(x + 110, DEFENSE_Y); ctx.lineTo(x - 10, DEFENSE_Y); ctx.closePath(); ctx.fill();
-  }
-  // Broad translucent aurora ribbons, kept behind every combat silhouette.
-  for (let i = 0; i < 2; i++) {
-    const shift = Math.sin(time * .12 + i * 2) * 40;
-    const ribbon = ctx.createLinearGradient(0, 120, W, 650);
-    ribbon.addColorStop(0, color + '00'); ribbon.addColorStop(.5, i ? '#a38bff08' : color + '0a'); ribbon.addColorStop(1, color + '00');
-    ctx.fillStyle = ribbon;
-    ctx.beginPath(); ctx.moveTo(-80 + shift, 160 + i * 95);
-    ctx.bezierCurveTo(170, 230 + i * 110, 300, 550, W + 80, 650 + i * 40);
-    ctx.lineTo(W + 80, 720 + i * 40);
-    ctx.bezierCurveTo(320, 540, 130, 320 + i * 110, -80 + shift, 230 + i * 95);
-    ctx.closePath(); ctx.fill();
-  }
-  ctx.globalCompositeOperation = 'source-over';
+  if (rich) drawArenaLighting(ctx, arena, time);
   // Deterministic drifting motes: visual time never enters simulation state.
   for (let i = 0; i < 30; i++) {
     let x = 20 + ((i * 137.51 + Math.sin(time * .2 + i) * 14) % 500 + 500) % 500;
@@ -537,5 +518,38 @@ export function drawArenaAtmosphere(ctx: CanvasRenderingContext2D, arena: ArenaD
     packet.addColorStop(0, color + '00'); packet.addColorStop(.8, color + 'cc'); packet.addColorStop(1, '#ffffff');
     ctx.fillStyle = packet; ctx.fillRect(x - 1, y, 2, 28);
   }
+  ctx.restore();
+}
+
+/** Balanced bakes this broad, slow-changing light into the floor once. */
+export function drawArenaLighting(ctx: CanvasRenderingContext2D, arena: ArenaDef, time: number): void {
+  const color = arena.theme.accent;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(12, FIELD_TOP, W - 24, DEFENSE_Y - FIELD_TOP); ctx.clip();
+  // Volumetric shafts from the overhead rig drift slowly across the floor.
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 3; i++) {
+    const sway = Math.sin(time * .09 + i * 2.1) * 50;
+    const x = 90 + i * 180 + sway;
+    const shaft = ctx.createLinearGradient(x - 60, FIELD_TOP, x + 40, DEFENSE_Y);
+    shaft.addColorStop(0, color + '0e'); shaft.addColorStop(.6, color + '04'); shaft.addColorStop(1, color + '00');
+    ctx.fillStyle = shaft;
+    ctx.beginPath();
+    ctx.moveTo(x - 40, FIELD_TOP); ctx.lineTo(x + 20, FIELD_TOP);
+    ctx.lineTo(x + 110, DEFENSE_Y); ctx.lineTo(x - 10, DEFENSE_Y); ctx.closePath(); ctx.fill();
+  }
+  // Broad translucent aurora ribbons, kept behind every combat silhouette.
+  for (let i = 0; i < 2; i++) {
+    const shift = Math.sin(time * .12 + i * 2) * 40;
+    const ribbon = ctx.createLinearGradient(0, 120, W, 650);
+    ribbon.addColorStop(0, color + '00'); ribbon.addColorStop(.5, i ? '#a38bff08' : color + '0a'); ribbon.addColorStop(1, color + '00');
+    ctx.fillStyle = ribbon;
+    ctx.beginPath(); ctx.moveTo(-80 + shift, 160 + i * 95);
+    ctx.bezierCurveTo(170, 230 + i * 110, 300, 550, W + 80, 650 + i * 40);
+    ctx.lineTo(W + 80, 720 + i * 40);
+    ctx.bezierCurveTo(320, 540, 130, 320 + i * 110, -80 + shift, 230 + i * 95);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.globalCompositeOperation = 'source-over';
   ctx.restore();
 }

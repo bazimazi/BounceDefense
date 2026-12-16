@@ -212,6 +212,7 @@ export interface RunSummary {
   powerShots?: number;
   starfalls?: number;
   recalls?: number;
+  parried?: number;
   arena: string;
   difficulty: number;
   core: string;

@@ -68,7 +68,8 @@ export function createDebugPanel(game: Game): HTMLElement {
       frames = 0;
       lastT = now;
       const x = w();
-      fpsEl.textContent = `${fps}fps ${x ? `e${x.enemies.length} b${x.balls.length} p${game.renderer.particles.n}` : ''}`;
+      const renderer = game.renderer;
+      fpsEl.textContent = `${fps}fps ${['Low', 'Balanced', 'High'][renderer.quality.tier]} ${renderer.canvas.width}x${renderer.canvas.height} ${x ? `e${x.enemies.length} b${x.balls.length} p${renderer.particles.n}` : ''}`;
     }
     const x = w();
     if (x && god) x.hp = x.maxHp;

@@ -5,6 +5,7 @@
 export class Particles {
   readonly cap: number;
   n = 0;
+  limit: number;
   x: Float32Array;
   y: Float32Array;
   vx: Float32Array;
@@ -16,6 +17,10 @@ export class Particles {
   grav: Float32Array;
   color: string[];
   private sprites = new Map<string, HTMLCanvasElement>();
+
+  clearArt(): void {
+    this.sprites.clear();
+  }
 
   private sprite(color: string): HTMLCanvasElement {
     const cached = this.sprites.get(color);
@@ -30,7 +35,7 @@ export class Particles {
   }
 
   constructor(cap = 1200) {
-    this.cap = cap;
+    this.cap = this.limit = cap;
     this.x = new Float32Array(cap);
     this.y = new Float32Array(cap);
     this.vx = new Float32Array(cap);
@@ -44,11 +49,11 @@ export class Particles {
   }
 
   spawn(x: number, y: number, vx: number, vy: number, life: number, size: number, color: string, drag = 3, grav = 0, priority = false): void {
-    if (this.n >= this.cap) {
+    if (this.n >= this.limit) {
       if (!priority) return;
       this.n--; // overwrite last
     }
-    if (!priority && this.n > this.cap * 0.8 && Math.random() < 0.5) return;
+    if (!priority && this.n > this.limit * 0.8 && Math.random() < 0.5) return;
     const i = this.n++;
     this.x[i] = x;
     this.y[i] = y;
@@ -63,7 +68,7 @@ export class Particles {
   }
 
   burst(x: number, y: number, color: string, n: number, speed: number, size = 2.5, life = 0.5): void {
-    for (let k = 0; k < n; k++) {
+    for (let k = 0; k < n && this.n < this.limit; k++) {
       const a = Math.random() * Math.PI * 2;
       const s = speed * (0.3 + Math.random() * 0.7);
       this.spawn(x, y, Math.cos(a) * s, Math.sin(a) * s, life * (0.6 + Math.random() * 0.6), size * (0.6 + Math.random() * 0.8), color, 4);
@@ -71,6 +76,7 @@ export class Particles {
   }
 
   update(dt: number): void {
+    this.n = Math.min(this.n, this.limit);
     let i = 0;
     while (i < this.n) {
       this.life[i] -= dt;
@@ -103,7 +109,6 @@ export class Particles {
     for (let i = 0; i < this.n; i++) {
       const t = this.life[i] / this.max[i];
       ctx.globalAlpha = t;
-      ctx.fillStyle = this.color[i];
       const s = this.size[i] * (0.4 + 0.6 * t);
       const speed = Math.hypot(this.vx[i], this.vy[i]);
       if (speed > 65) {

@@ -10,6 +10,10 @@ import { shade } from './enemy-art';
 type Light = (x: number, y: number, r: number, color: string, a: number) => void;
 
 const sprites = new Map<string, HTMLCanvasElement>();
+export function clearArcadeArt(): void {
+  sprites.clear();
+}
+
 function sprite(key: string, size: number, draw: (c: CanvasRenderingContext2D, s: number) => void): HTMLCanvasElement {
   let cv = sprites.get(key);
   if (!cv) {

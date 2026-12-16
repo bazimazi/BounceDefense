@@ -6,7 +6,8 @@ import {
   FIELD_TOP, FLOOR_Y, H, LAUNCHER_X, LAUNCHER_Y, SIM_DT, TRAIL_LEN, W,
   type Ball, type Enemy, type Segment,
 } from './types';
-import { momentumTier, TIER_SPEED, type World } from './world';
+import { momentumTier, POWER_MOMENTUM, TIER_SPEED, type World } from './world';
+import { SIGNAL_MOMENTUM, SIGNAL_RADIUS } from './resonance';
 
 /** Balls may never travel closer to horizontal than this (prevents endless side-to-side loops). */
 export const MIN_DY = 0.14;
@@ -686,7 +687,7 @@ export const TRACE_BREAK = NaN;
  * gravity storms) as the real ball, and follows portals, Rift Phase and safety-net
  * floor bounces. Writes polyline points to `out`; a TRACE_BREAK pair separates jumps.
  */
-export function traceAim(w: World, maxLen: number, maxBounces: number, out: number[]): { ex: number; ey: number; enemy: Enemy | null; target?: Target } {
+export function traceAim(w: World, maxLen: number, maxBounces: number, out: number[]): { ex: number; ey: number; enemy: Enemy | null; target?: Target; signals: number } {
   out.length = 0;
   const st = w.build.stats;
   const g = {
@@ -694,6 +695,11 @@ export function traceAim(w: World, maxLen: number, maxBounces: number, out: numb
     wallBounces: 0, boost: 1, momentum: Math.max(st.momentumStart, w.savedMomentum[w.savedMomentum.length - 1] ?? 0),
   };
   out.push(g.x, g.y);
+  if (w.isPowerWindow()) g.momentum += POWER_MOMENTUM * st.momentumGain;
+  const nodes = w.resonance.nodes;
+  const reach2 = (g.r + SIGNAL_RADIUS) ** 2;
+  let signals = 0;
+  let flightTime = 0;
   let len = 0;
   let bounces = 0;
   let remaining = 0; // distance left in the current simulated tick
@@ -712,6 +718,7 @@ export function traceAim(w: World, maxLen: number, maxBounces: number, out: numb
   path: while (len < maxLen) {
     if (remaining <= 0) {
       // One simulation tick, in the same order and sub-steps as stepBall.
+      flightTime += SIM_DT;
       portalCd -= SIM_DT;
       if (storm) {
         storm.left -= SIM_DT;
@@ -832,13 +839,25 @@ export function traceAim(w: World, maxLen: number, maxBounces: number, out: numb
         }
       }
     }
+    // Sample real substeps, never the line connecting the two ends of a portal.
+    // Bits refer to currently dark signals, so circling back cannot credit one twice.
+    if (nodes.length && flightTime < w.resonance.remaining) {
+      for (let i = 0; i < nodes.length; i++) {
+        const n = nodes[i];
+        if (n.lit || signals & (1 << i)) continue;
+        if ((g.x - n.x) ** 2 + (g.y - n.y) ** 2 <= reach2) {
+          signals |= 1 << i;
+          g.momentum += SIGNAL_MOMENTUM * st.momentumGain;
+        }
+      }
+    }
     if (g.y < FIELD_TOP + g.r - 2) g.y = FIELD_TOP + g.r;
     if (g.x < g.r - 2 || g.x > W - g.r + 2) g.x = clamp(g.x, g.r, W - g.r);
     if (bounced) {
       out.push(g.x, g.y);
       curved = 0;
       bounces++;
-      if (bounces > maxBounces) return { ex: g.x, ey: g.y, enemy: null };
+      if (bounces > maxBounces) return { ex: g.x, ey: g.y, signals, enemy: null };
     } else if (curved >= 3) {
       // Sample bending paths often enough to draw them as curves.
       out.push(g.x, g.y);
@@ -848,7 +867,7 @@ export function traceAim(w: World, maxLen: number, maxBounces: number, out: numb
     for (const e of w.q2) {
       if (e.alive && (e.x - g.x) ** 2 + (e.y - g.y) ** 2 < (e.r + g.r) ** 2) {
         out.push(g.x, g.y);
-        return { ex: g.x, ey: g.y, enemy: e };
+        return { ex: g.x, ey: g.y, signals, enemy: e };
       }
     }
     if (w.arcade) {
@@ -858,7 +877,7 @@ export function traceAim(w: World, maxLen: number, maxBounces: number, out: numb
         // A crystal that would shatter lets the preview fly on, as the ball will; anything it bounces off ends it.
         if (a instanceof TrickshotRun && a.passes(tg, g.wallBounces)) continue;
         out.push(g.x, g.y);
-        return { ex: g.x, ey: g.y, enemy: null, target: tg };
+        return { ex: g.x, ey: g.y, signals, enemy: null, target: tg };
       }
     }
     if (g.y > FLOOR_Y) {
@@ -876,11 +895,11 @@ export function traceAim(w: World, maxLen: number, maxBounces: number, out: numb
         g.dy = -Math.abs(g.dy);
         out.push(g.x, g.y);
         bounces++;
-        if (bounces > maxBounces) return { ex: g.x, ey: g.y, enemy: null };
+        if (bounces > maxBounces) return { ex: g.x, ey: g.y, signals, enemy: null };
       } else break path;
       curved = 0;
     }
   }
   out.push(g.x, g.y);
-  return { ex: g.x, ey: g.y, enemy: null };
+  return { ex: g.x, ey: g.y, signals, enemy: null };
 }

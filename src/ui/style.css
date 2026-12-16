@@ -958,6 +958,12 @@ html[dir='rtl'] .arena-card::after { background: linear-gradient(270deg, #070b16
 .recall small { font: 700 9px/1 var(--font); color: #c3dbe9; white-space: nowrap; }
 .recall::after { content: ''; position: absolute; left: 14px; right: 14px; bottom: 4px; height: 3px; border-radius: 2px; background: linear-gradient(to right, #8debdc var(--recall-p, 100%), #395262 0); }
 .recall:disabled { opacity: .55; }
+.recall.parry {
+  color: #062326; background: linear-gradient(155deg, #d1fff0, #55e3c2);
+  border-color: #eafff8; box-shadow: 0 0 0 3px #1aad93, 0 0 16px #58ffd966, 0 4px 0 #0008;
+}
+.recall.parry small { color: #07352d; font-weight: 900; }
+.recall.parry::after { background: #0f675d; }
 #ui[data-left-handed] .recall { left: auto; right: 12px; }
 #ui[data-left-handed] .surge { right: auto; left: 12px; }
 #ui[data-small-controls] .recall { border-radius: 14px; }

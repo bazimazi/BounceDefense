@@ -19,14 +19,17 @@ class MainActivity : TauriActivity() {
    * run, closes a sheet or leaves a page. The WebView's own goBack() is a browser-initiated
    * traversal that Chromium lets skip history entries, which could leave the game mid-run.
    * The game cancels the `backbutton` event when it handled Back; at Home it does not, and
-   * Back falls through to the default (Tauri's handler, then the system), which leaves the app.
+   * Back at Home backgrounds the root task, just like pressing Android Home.
    */
   private val backToGame = object : OnBackPressedCallback(true) {
     override fun handleOnBackPressed() {
       val view = webView ?: return fallThrough()
       view.evaluateJavascript(
         "!document.dispatchEvent(new Event('backbutton',{cancelable:true}))"
-      ) { handled -> if (handled != "true") fallThrough() }
+      ) { handled ->
+        // Avoid tearing down the native runtime while WebView render threads are still active.
+        if (handled != "true" && !(isTaskRoot && moveTaskToBack(false))) fallThrough()
+      }
     }
   }
 
@@ -50,8 +53,15 @@ class MainActivity : TauriActivity() {
     webView.post { claimBack() }
   }
 
+  // A WebView can stay document-visible while the Activity is in the background.
+  override fun onPause() {
+    webView?.evaluateJavascript("document.dispatchEvent(new Event('bd-pause'))", null)
+    super.onPause()
+  }
+
   override fun onResume() {
     super.onResume()
+    webView?.evaluateJavascript("document.dispatchEvent(new Event('bd-resume'))", null)
     if (webView != null) claimBack()
   }
 

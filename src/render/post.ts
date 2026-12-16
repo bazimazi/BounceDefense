@@ -1,66 +1,12 @@
 import { H, W } from '../sim/types';
 
-/**
- * Screen-space finishing: a cheap bloom and a cinematic grade, all GPU blits.
- *
- * The bright pass needs no pixel reads: drawing the downsampled frame onto itself with `multiply`
- * squares every channel, so dark floor art falls away while glows, sparks and lit cores survive.
- * Two blurred mips are then added back over the frame.
- */
+/** The grade is static. Bake it into the deck on Balanced and overlay it on High. */
 export class PostFx {
-  private small: HTMLCanvasElement | null = null;
-  private tiny: HTMLCanvasElement | null = null;
   private grade: HTMLCanvasElement | null = null;
-  private filters = false;
-  /** Off below the high graphics tier (see `quality.ts`). */
-  enabled = true;
+  private grain: CanvasPattern | null = null;
 
-  private ensure(): void {
-    if (this.small) return;
-    this.small = document.createElement('canvas');
-    this.small.width = Math.round(W / 4); this.small.height = Math.round(H / 4);
-    this.tiny = document.createElement('canvas');
-    this.tiny.width = Math.round(W / 12); this.tiny.height = Math.round(H / 12);
-    const probe = this.small.getContext('2d')!;
-    this.filters = typeof probe.filter === 'string';
-    this.grade = buildGrade();
-  }
-
-  /** Adds the bloom of whatever is on `canvas` so far. `strength` scales the added light. */
-  bloom(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, strength: number): void {
-    // A canvas that is not laid out yet has no pixels to sample.
-    if (!this.enabled || strength <= 0 || !canvas.width || !canvas.height) return;
-    this.ensure();
-    const small = this.small!, tiny = this.tiny!;
-    const s = small.getContext('2d')!, t = tiny.getContext('2d')!;
-    s.globalCompositeOperation = 'copy';
-    s.imageSmoothingEnabled = true;
-    s.drawImage(canvas, 0, 0, canvas.width, canvas.height, 0, 0, small.width, small.height);
-    // Bright pass: x², then x⁴ keeps only what is genuinely luminous.
-    s.globalCompositeOperation = 'multiply';
-    s.drawImage(small, 0, 0);
-    s.drawImage(small, 0, 0);
-    s.globalCompositeOperation = 'source-over';
-    t.globalCompositeOperation = 'copy';
-    if (this.filters) t.filter = 'blur(1.5px)';
-    t.drawImage(small, 0, 0, tiny.width, tiny.height);
-    t.filter = 'none';
-    if (this.filters) {
-      s.globalCompositeOperation = 'copy';
-      s.filter = 'blur(1.2px)';
-      s.drawImage(small, 0, 0);
-      s.filter = 'none';
-      s.globalCompositeOperation = 'source-over';
-    }
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.imageSmoothingEnabled = true;
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = .7 * strength;
-    ctx.drawImage(small, 0, 0, canvas.width, canvas.height);
-    ctx.globalAlpha = .9 * strength;
-    ctx.drawImage(tiny, 0, 0, canvas.width, canvas.height);
-    ctx.restore();
+  reset(): void {
+    this.grade = this.grain = null;
   }
 
   /** Vignette, cool shadows and a warm center: one cached overlay over the playfield. */
@@ -83,7 +29,6 @@ export class PostFx {
       ctx.restore();
     }
   }
-  private grain: CanvasPattern | null = null;
 }
 
 function buildGrain(): HTMLCanvasElement {

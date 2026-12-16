@@ -3,6 +3,12 @@ import { TAU } from '../core/math';
 const sprites = new Map<string, HTMLCanvasElement>();
 const portraits = new Map<string, HTMLCanvasElement>();
 let lighting: HTMLCanvasElement | null = null;
+export function clearCoreArt(): void {
+  sprites.clear();
+  portraits.clear();
+  lighting = null;
+}
+
 const SIZE = 224;
 const HALF = SIZE / 2;
 /** The sphere fills 88% of the half-size, leaving room for a soft outline. */

@@ -49,7 +49,7 @@ try {
     for (const name of ['launch', 'hit', 'crit', 'wall', 'bumper', 'explode', 'zap', 'kill', 'bigkill',
       'levelup', 'pickup', 'coin', 'core', 'hurt', 'shield', 'shieldbreak', 'freeze', 'shatter', 'ignite',
       'portal', 'pulse', 'boss', 'warning', 'synergy', 'evolve', 'victory', 'defeat', 'click', 'select',
-      'poison', 'timestop', 'relic', 'resonate', 'starfall']) sounds[name] = await render([name]);
+      'poison', 'timestop', 'relic', 'resonate', 'starfall', 'charged', 'power', 'recall', 'parry']) sounds[name] = await render([name]);
     return { sounds, music: await render([], true), muted: await render(['hit', 'explode'], true, true),
       busy: await render(Object.keys(sounds)) };
   });

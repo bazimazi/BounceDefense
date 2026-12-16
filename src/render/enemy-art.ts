@@ -108,7 +108,7 @@ const insignias = new Map<string, HTMLCanvasElement>();
 /** Bosses fill a third of the screen, so their art is baked at twice the density. */
 function artCanvas(boss = false): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = boss ? RESOLUTION * 2 : 256;
+  canvas.width = canvas.height = boss ? 288 : 128;
   const k = canvas.width / RESOLUTION;
   const ctx = canvas.getContext('2d')!;
   ctx.translate(canvas.width / 2, canvas.height / 2);
@@ -355,7 +355,7 @@ function bakeInsignia(def: EnemyDef, blink: boolean): HTMLCanvasElement {
 
 export function drawEnemyInsignia(ctx: CanvasRenderingContext2D, def: EnemyDef, x: number, y: number, r: number, blink: boolean): void {
   if (def.ai === 'egg') return;
-  const key = blink ? `${def.id}:blink` : def.id;
+  const key = blink && !symbols[def.id] && !symbols[def.ai] ? `${def.id}:blink` : def.id;
   let art = insignias.get(key);
   if (!art) { art = bakeInsignia(def, blink); insignias.set(key, art); }
   const half = RESOLUTION / (2 * SCALE) * r;
@@ -363,6 +363,12 @@ export function drawEnemyInsignia(ctx: CanvasRenderingContext2D, def: EnemyDef, 
 }
 
 const shadowArt = new Map<string, HTMLCanvasElement>();
+export function clearEnemyArt(): void {
+  shells.clear();
+  insignias.clear();
+  shadowArt.clear();
+}
+
 const SHADOW_RES = 96;
 /** Shadow sprites span 3 radii, leaving room for the blur penumbra. */
 const SHADOW_SPAN = 3;

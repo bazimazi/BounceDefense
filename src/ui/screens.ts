@@ -82,7 +82,9 @@ function arenaThumb(id: string): HTMLCanvasElement {
     if (!cached) {
       // Keep only a detached crop. A live canvas would retain its entire sheet and handlers.
       cached = h('canvas', { width: 270, height: 150 });
-      cached.getContext('2d')?.drawImage(createArenaSurface(ARENA_MAP[id]), 0, 150, 540, 300, 0, 0, 270, 150);
+      const floor = createArenaSurface(ARENA_MAP[id], .5);
+      cached.getContext('2d')?.drawImage(floor, 0, 75, 270, 150, 0, 0, 270, 150);
+      floor.width = 0;
       arenaThumbs.set(id, cached);
     }
     canvas.getContext('2d')?.drawImage(cached, 0, 0);
@@ -1645,7 +1647,8 @@ export class UI {
     this.surgeBtn.style.setProperty('--p', `${Math.round(frac * 100)}%`);
     const ready = w.canSurge();
     const wasReady = this.surgeBtn.classList.contains('ready');
-    this.surgeBtn.disabled = !ready || !this.game.controlsEnabled;
+    const disabled = !ready || !this.game.controlsEnabled;
+    if (this.surgeBtn.disabled !== disabled) this.surgeBtn.disabled = disabled;
     this.surgeBtn.classList.toggle('ready', ready);
     this.surgeBtn.classList.toggle('active', w.surge.active > 0);
     if (ready !== wasReady && ready) { feedback(this.surgeBtn); this.game.haptic('ready'); }
@@ -1679,10 +1682,17 @@ export class UI {
   private updateRecall(w: World): void {
     const btn = this.recallBtn;
     if (!btn) return;
-    btn.disabled = !w.canRecall() || !this.game.controlsEnabled;
+    const disabled = !w.canRecall() || !this.game.controlsEnabled;
+    const parry = !disabled && w.canParry();
+    if (parry !== btn.classList.contains('parry')) {
+      btn.classList.toggle('parry', parry);
+      btn.querySelector('.recall-icon')!.replaceChildren(icon(parry ? 'pact' : 'recall'));
+      btn.setAttribute('aria-label', t(parry ? 'hud.parryAction' : 'hud.recall'));
+    }
+    if (btn.disabled !== disabled) btn.disabled = disabled;
     btn.style.setProperty('--recall-p', `${(1 - w.recallCooldown / w.build.stats.recallCooldown) * 100}%`);
     const small = btn.querySelector('small')!;
-    const status = localizeDigits(w.recallCooldown > 0 ? t('hud.seconds', { n: Math.ceil(w.recallCooldown) }) : w.canRecall() ? t('hud.ready') : t('hud.noBalls'));
+    const status = localizeDigits(parry ? t('hud.parry') : w.recallCooldown > 0 ? t('hud.seconds', { n: Math.ceil(w.recallCooldown) }) : w.canRecall() ? t('hud.ready') : t('hud.noBalls'));
     if (small.textContent !== status) small.textContent = status;
   }
 
@@ -2195,6 +2205,7 @@ export class UI {
           statTile(t('results.powerShots'), s.powerShots ?? 0),
           statTile(t('results.starfalls'), s.starfalls ?? 0),
           statTile(t('results.recalls'), s.recalls ?? 0),
+          (s.parried ?? 0) > 0 ? statTile(t('results.parried'), s.parried!) : null,
           (s.bounties ?? 0) > 0 ? statTile(t('results.bounties'), s.bounties ?? 0) : null,
           (s.weakHits ?? 0) > 0 ? statTile(t('results.weakHits'), s.weakHits ?? 0) : null,
           // Unending asks for ten minutes of Endless: show how far this run got.

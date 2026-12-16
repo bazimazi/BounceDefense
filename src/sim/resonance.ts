@@ -9,6 +9,8 @@ export const CIRCUIT_DURATION = 24;
  * deliberate route (one bank shot or a quick volley) instead of balls drifting through the sensors.
  */
 export const SIGNAL_HOLD = 7;
+export const SIGNAL_RADIUS = 23;
+export const SIGNAL_MOMENTUM = 3;
 /** Seconds before a fresh circuit opens after a Starfall. */
 export const CIRCUIT_COOLDOWN = 16;
 export const RESONANCE_COLOR = '#bca7ff';
@@ -106,11 +108,11 @@ export class ResonanceCircuit {
     // Only launched balls link signals; temporary shards, clones and frenzy balls pass through.
     if (ball.dead || ball.kind !== 'main' || ball.state !== 'flight' || this.w.endTimer >= 0 || this.w.state !== 'playing') return;
     for (const n of this.nodes) {
-      if (n.lit || Math.hypot(ball.x - n.x, ball.y - n.y) > 23 + ball.r) continue;
+      if (n.lit || (ball.x - n.x) ** 2 + (ball.y - n.y) ** 2 > (SIGNAL_RADIUS + ball.r) ** 2) continue;
       n.lit = true;
       n.litT = SIGNAL_HOLD;
       n.pulse = 1;
-      ball.momentum += 3 * this.w.build.stats.momentumGain;
+      ball.momentum += SIGNAL_MOMENTUM * this.w.build.stats.momentumGain;
       ball.pulse = 1;
       this.w.chargeSurge(this.w.build.has('relic_star_compass') ? 20 : 10);
       this.w.addCombo(2);

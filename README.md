@@ -32,6 +32,9 @@ node scripts/visual-check.mjs   # responsive layouts, all arenas, draw benchmark
 node scripts/resonance-check.mjs # power-shot input, recall controls, circuit and starfall screenshots
 npx playwright-core install chromium firefox webkit # install the three test engines once
 npm run test:ui                # all three engines: every tab, segment, sheet and overlay plus gameplay flows
+npm run test:frames            # live frame intervals at all four graphics settings
+npm run test:shots             # signal guide, early release, solo stream and timed Recall (ENGINE selects browser)
+npm run test:stability         # context recovery, denied services and 24 crowded runs (ENGINE selects browser)
 npm run test:ui:back           # Back/forward across tabs, sheets, dialogs, paused runs and reload (ENGINE selects browser)
 npm run test:ui:motion         # tab/segment transitions, sheets, purchase feedback and the draft deal
 npm run test:ui:aim            # board-wide mouse/touch aiming, HUD layers and pointer capture
@@ -41,8 +44,22 @@ UI_LANG=fa npm run test:ui:layout # the full layout audit in Persian (right-to-l
 ```
 
 The visual check accepts `URL`, `SHOTS`, and `CHROME_PATH` environment variables. It captures
-320px, 390px and desktop home screens plus seeded enemy/boss fixtures in all three arenas,
+320px, 390px and desktop home screens plus seeded enemy/boss fixtures in all six arenas,
 and checks that paused drawing does not accumulate ambient particles.
+
+The frame check runs a seeded five-ball volley with 40 extra enemies for five seconds per setting.
+It reports the effective tier, backing resolution, elapsed simulation time, average draw frequency
+and 95th percentile frame interval in milliseconds. Use the same device, load and viewport when
+comparing builds. These intervals include time between draws but cannot measure physical display
+presentation. Set `MODES=balanced,low`, `COUNT=100` or `MS=8000` to change the workload.
+Use `CPU_RATE=4` to throttle Chromium's CPU during the browser test. GPU speed is unaffected.
+For Android, install the x86_64 debug APK on a disposable emulator and set `ANDROID_SERIAL`
+to its adb serial before running `npm run test:frames`, `npm run test:shots` or `npm run test:android:back`.
+Use a disposable profile. The shot test finishes a fixture run and saves its results.
+The Back test clears the debug profile, tests system gestures and backgrounds the app mid-run.
+Back from the Battle tab sends the root task to the background. The test also checks warm returns.
+Software rendering on an emulator can make even simple frames slow. Use the debug panel on a
+phone for the actual tier, render resolution and frame rate during play.
 
 The Playwright suite runs in Chromium, Firefox and WebKit against dev or production preview (`URL`
 defaults to `http://localhost:4173`). It saves the top and end of every page, manageable contact sheets,
@@ -80,8 +97,7 @@ so Forward cannot resurrect a run or claim its rewards again. `test:ui:back` exe
 with real history traversal at phone portrait and landscape sizes.
 A native wrapper can call `game.ui.back()` (false at Home), or forward a cancelable
 `backbutton` event and handle its own exit when the event is not consumed.
-The Tauri Android shell needs neither: its Back button walks WebView history, which the game
-already manages, and exits at Home.
+The Tauri Android shell forwards Back to the game and backgrounds the task at Home.
 
 ## Languages
 
@@ -260,6 +276,7 @@ All artwork remains procedural, with no downloaded assets or new dependencies.
 | Power shot | Release while the charge dial is gold | Hold 0.55–0.95 seconds, then release |
 | Stream fire | Keep holding while balls return | Same |
 | Recall | Tap ↶ (bottom left, or right with Left-handed controls) | `R` |
+| Parry | Tap Recall when it turns into a mint shield | `R` in the final 0.8 seconds before impact |
 | Surge | Tap the Surge button when it is charged | `Space` |
 | View the arena during a level-up | Hold **Peek** | Hold **Peek** or press Space/Enter on it |
 | Pause | ❚❚ button | `Esc` / `P` |
@@ -269,13 +286,23 @@ All artwork remains procedural, with no downloaded assets or new dependencies.
 
 - **Power shots:** releasing in the gold window grants +45% damage to that volley and starts each
   ball with five momentum (scaled by momentum gain). Quick shots still fire immediately.
-  Holding beyond 1.15 seconds streams ordinary shots as balls return.
+  A chime and short haptic cue mark the gold window. Arcade uses ordinary shots without this cue.
+  Start a hold with a ball in flight and keep holding past 1.15 seconds to stream returning
+  balls, even with just one ball. A fresh aim with every ball docked still waits for release.
+  With an empty launcher, releasing during the quarter-second return arc queues one shot at
+  the selected angle and power. Pausing, opening a draft or aiming again cancels it.
 - **Tactical recall:** bring all main balls home and choose another angle. Recall resets their
   momentum, leaves temporary balls in play, and has a ten-second cooldown.
+- **Parry:** red markers on the line show where incoming shots will land. With a main ball in
+  flight and Recall available, the markers turn into mint shields for the final 0.8 seconds.
+  Recall then stops all shots in that window and awards 12 base Surge charge once per volley.
+  More distant shots stay live. The normal Recall cost and cooldown still apply.
 - **Resonance circuit:** three pass-through diamond signals appear five seconds into the run.
   Link them in any order within 24 seconds by passing a launched ball through them (shards, clones
   and frenzy balls do not count). A lit signal fades after seven seconds unless the circuit
   completes, so Starfall rewards a deliberate route rather than balls drifting through the sensors.
+  While aiming, mint brackets mark dark signals on the projected path up to the first enemy.
+  The preview follows banks and portals. Moving enemies can still interrupt the route.
   Each signal adds momentum, combo and Surge charge.
   Linking all three calls **Starfall**, striking the five threats closest to the defense line,
   hitting every boss for 6% of its health (before its own defenses, such as the Overmind's ward), and clearing enemy projectiles. It also grants
@@ -604,7 +631,12 @@ src/
   collision (no tunnelling at any speed), per-depth scratch arrays so there are no allocations in hot loops,
   a bounded proc depth, and a per-step explosion budget. The renderer uses cached glow sprites instead of
   `shadowBlur`, a struct-of-arrays particle pool with priority dropping, and merged damage numbers.
-  Static arena architecture is cached separately from live effects. The visual check reports median
+  Auto starts at Balanced on touch devices and High elsewhere, remembering slower devices across
+  sessions. Switching away from Auto and back retries the starting tier. Manual High and Balanced
+  keep their tier but reduce supersampling under sustained load. Arena art scales with the viewport.
+  Balanced bakes broad lighting into the floor. High uses local glows around bright objects and
+  skips grain and fine unit detail in swarms. Paused and draft screens use a frozen backdrop.
+  The visual check reports median
   and p95 canvas command submission time with 153 enemies; this is a CPU-side diagnostic, not a GPU
   frame-rate measurement. The full smoke test also exercises live combat under load.
 

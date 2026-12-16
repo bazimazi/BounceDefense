@@ -50,6 +50,9 @@ export class Game {
   timeScale = 1;
   private demo: World | null = null;
   private demoFrozen = false;
+  private runFrozen = false;
+  private contextLost = false;
+  private background = false;
   /** The arena Home has selected; the attract demo plays there. */
   private demoArena: string | null = null;
   private demoRng = new Rng(99);
@@ -98,20 +101,44 @@ export class Game {
 
   start(): void {
     const onResize = () => {
+      this.runFrozen = false;
       this.demoFrozen = false;
       this.ui.layout(this.renderer.resize());
     };
     window.addEventListener('resize', onResize);
     window.addEventListener('orientationchange', onResize);
     onResize();
+    this.canvas.addEventListener('contextlost', () => {
+      this.contextLost = true;
+      if (this.world?.state === 'playing' && !this.paused) this.pause();
+    });
+    this.canvas.addEventListener('contextrestored', () => {
+      this.contextLost = false;
+      this.renderer.restoreContext();
+      this.last = 0;
+      onResize();
+    });
     this.bindInput();
     this.applySettings();
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden && this.mode === 'run' && !this.paused && this.world?.state === 'playing') this.pause();
-      if (document.hidden && this.mode === 'run' && this.world?.victory) this.storePending(this.world);
-      if (document.hidden) this.save();
-      this.audio.setBackground(document.hidden);
-    });
+    // Activity and WebView visibility can change independently and in either order.
+    let activityPaused = false;
+    const syncVisibility = () => {
+      const hidden = activityPaused || document.hidden;
+      if (this.background === hidden) return;
+      this.background = hidden;
+      if (hidden) {
+        if (this.mode === 'run' && !this.paused && this.world?.state === 'playing') this.pause();
+        if (this.mode === 'run' && this.world?.victory && !this.world.arcade) this.storePending(this.world);
+        else this.save();
+      }
+      this.last = 0;
+      this.renderer.quality.restart();
+      this.audio.setBackground(hidden);
+    };
+    document.addEventListener('visibilitychange', syncVisibility);
+    document.addEventListener('bd-pause', () => { activityPaused = true; syncVisibility(); });
+    document.addEventListener('bd-resume', () => { activityPaused = false; syncVisibility(); });
+    syncVisibility();
     this.ui.home();
     if (this.recovered !== null) this.ui.toast(i18n('toast.victoryRecovered', { n: this.recovered }));
     this.recovered = null;
@@ -142,6 +169,7 @@ export class Game {
   }
 
   applySettings(): void {
+    this.runFrozen = false;
     this.demoFrozen = false;
     const s = this.profile.settings;
     setLanguage(s.language);
@@ -208,7 +236,7 @@ export class Game {
   }
 
   get controlsEnabled(): boolean {
-    return this.mode === 'run' && !this.paused && this.world?.state === 'playing' && this.world.endTimer < 0;
+    return this.mode === 'run' && !this.background && !this.contextLost && !this.paused && this.world?.state === 'playing' && this.world.endTimer < 0;
   }
 
   // ------------------------------------------------------------------ modes
@@ -241,7 +269,8 @@ export class Game {
   }
 
   startRun(opts: RunOptions): void {
-    if (this.demoFrozen) this.renderer.quality.restart();
+    this.runFrozen = false;
+    this.renderer.quality.restart();
     this.audio.unlock();
     this.audio.startMusic();
     this.runOpts = opts;
@@ -305,6 +334,7 @@ export class Game {
     this.world.cancelAim();
     if (this.pointer.id >= 0 && this.playSurface.hasPointerCapture(this.pointer.id)) this.playSurface.releasePointerCapture(this.pointer.id);
     this.pointer.id = -1;
+    this.runFrozen = false;
     this.ui.pauseMenu(this.world);
   }
 
@@ -503,6 +533,13 @@ export class Game {
   }
 
   private tick(dt: number): void {
+    if (this.background || this.contextLost || !this.canvas.width || !this.canvas.height) return;
+    // Paint the paused/draft backdrop once, including after layout and graphics changes.
+    // The DOM overlay remains interactive and the previous frame is available for Peek.
+    const frozen = this.mode === 'run' && (this.paused || this.world?.state !== 'playing');
+    if (frozen && this.runFrozen) return;
+    if (this.runFrozen) this.renderer.quality.restart();
+    this.runFrozen = frozen;
     if (this.slow.t > 0) this.slow.t -= dt;
     const w = this.mode === 'run' ? this.world : this.demo;
     // Siege fast-forwards long volleys.
@@ -526,17 +563,16 @@ export class Game {
       botStep(this.demo, this.demoRng);
     }
 
-    const running = !(this.mode === 'run' && this.paused);
-    if (running) {
+    if (!frozen) {
       this.acc += dt * ts;
       let steps = 0;
       const cur = this.mode === 'run' ? this.world : this.demo;
-      while (cur && this.acc >= SIM_DT && steps < 12) {
+      while (cur && cur.state === 'playing' && this.acc >= SIM_DT && steps < 12) {
         cur.step(SIM_DT);
         this.acc -= SIM_DT;
         steps++;
       }
-      if (steps >= 12) this.acc = 0; // device too slow: slow the game rather than spiral
+      if (steps >= 12 || cur?.state !== 'playing') this.acc = 0; // device too slow: slow the game rather than spiral
       if (cur) this.consumeFx(cur);
       this.renderer.update(dt * ts);
     }
@@ -549,7 +585,7 @@ export class Game {
       if (this.world.director.endless && this.world.time - this.pendingAt > 20) this.storePending(this.world);
       this.ui.updateHud(this.world);
       this.updateAudioIntensity(this.world);
-      if (this.world.cfg.tutorial) this.updateTutorial(this.world, dt);
+      if (this.world.cfg.tutorial) this.updateTutorial(this.world, frozen ? 0 : dt);
     }
   }
 
@@ -557,7 +593,11 @@ export class Game {
     const isRun = this.mode === 'run';
     for (const f of w.fx) {
       if (f.t === 'sfx') {
-        if (isRun) this.audio.play(f.name, f.pitch, f.vol);
+        if (isRun) {
+          this.audio.play(f.name, f.pitch, f.vol);
+          if (f.name === 'charged') this.haptic('select');
+          if (f.name === 'parry') this.haptic('ready');
+        }
       } else if (f.t === 'slowmo') {
         if (isRun) { this.slow = { t: f.dur, scale: f.scale }; this.haptic('heavy'); }
       } else if (f.t === 'text' && isRun && w.cfg.tutorial && f.elite) {
