@@ -203,6 +203,11 @@ export class AudioEngine {
         this.tone('triangle', 220, 880, .16, .2 * v);
         this.hiss(.12, .12 * v, 'highpass', 800, 3200);
         break;
+      case 'powerBank':
+        this.tone('triangle', 190, 380, .1, .15 * v);
+        this.chime(784, .2, .12 * v, .02);
+        this.chime(1175, .32, .09 * v, .075);
+        break;
       case 'parry':
         this.tone('triangle', 260, 520, .085, .18 * v);
         this.chime(1046, .32, .14 * v, .04);

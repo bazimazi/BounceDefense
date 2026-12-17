@@ -63,7 +63,8 @@ export class Game {
   private last = 0;
   private slow = { t: 0, scale: 1 };
   private readonly playSurface: HTMLElement;
-  private pointer = { id: -1, sx: 0, sy: 0 };
+  private pointer = { id: -1, sx: 0, sy: 0, x: 0, y: 0, outside: false };
+  private turn = { key: '', direction: 0, fine: false, delay: 0 };
   private tut = { launched: false, t: 0, eliteHint: 0, surgeHinted: false, holdHinted: false, idle: 0 };
   private debugEl: HTMLElement | null = null;
   private runOpts: RunOptions | null = null;
@@ -178,7 +179,7 @@ export class Game {
     this.renderer.opts.damageNumbers = s.damageNumbers;
     this.renderer.opts.reduceFlashes = s.reduceFlashes;
     this.renderer.setGraphics(s.graphics);
-    this.renderer.opts.previewBounces = this.previewBounces();
+    this.renderer.opts.previewBounces = this.world?.arcade?.preview ?? this.previewBounces();
     const wantDebug = s.debug || new URLSearchParams(location.search).has('debug');
     if (wantDebug && !this.debugEl) {
       this.debugEl = createDebugPanel(this);
@@ -269,6 +270,7 @@ export class Game {
   }
 
   startRun(opts: RunOptions): void {
+    this.clearInput();
     this.runFrozen = false;
     this.renderer.quality.restart();
     this.audio.unlock();
@@ -331,9 +333,7 @@ export class Game {
   pause(): void {
     if (this.mode !== 'run' || !this.world) return;
     this.paused = true;
-    this.world.cancelAim();
-    if (this.pointer.id >= 0 && this.playSurface.hasPointerCapture(this.pointer.id)) this.playSurface.releasePointerCapture(this.pointer.id);
-    this.pointer.id = -1;
+    this.clearInput();
     this.runFrozen = false;
     this.ui.pauseMenu(this.world);
   }
@@ -431,6 +431,19 @@ export class Game {
   }
 
   // ------------------------------------------------------------------ input
+  private clearInput(): void {
+    this.turn.key = '';
+    this.renderer.pull = null;
+    this.world?.cancelAim();
+    if (this.pointer.id >= 0 && this.playSurface.hasPointerCapture(this.pointer.id)) this.playSurface.releasePointerCapture(this.pointer.id);
+    this.pointer.id = -1;
+  }
+
+  private rotateAim(w: World, degrees: number): void {
+    const angle = Math.atan2(w.aim.dy, w.aim.dx) + degrees * Math.PI / 180;
+    w.setAim(Math.cos(angle), Math.sin(angle));
+  }
+
   private toLogical(e: PointerEvent): { x: number; y: number } {
     const r = this.canvas.getBoundingClientRect();
     const s = this.renderer.scale;
@@ -445,13 +458,25 @@ export class Game {
       w.arcade.pointer(x, y);
       return;
     }
-    if (this.profile.settings.aimMode === 'slingshot') {
-      const dx = this.pointer.sx - x;
-      const dy = this.pointer.sy - y;
-      if (dx * dx + dy * dy > 100) w.setAim(dx, dy);
-    } else {
-      w.setAim(x - LAUNCHER_X, Math.min(y, LAUNCHER_Y - 10) - LAUNCHER_Y);
+    const sling = this.profile.settings.aimMode === 'slingshot';
+    if (sling) {
+      this.pointer.x = x;
+      this.pointer.y = y;
+      this.renderer.pull = this.pointer;
     }
+    const cx = sling ? this.pointer.sx : LAUNCHER_X;
+    const cy = sling ? this.pointer.sy : LAUNCHER_Y;
+    const distance = Math.hypot(x - cx, y - cy);
+    // A tap on the launcher still fires. A deliberate drag back into it can be abandoned.
+    // Two radii keep a shaky finger from repeatedly restarting the charge at the edge.
+    if (distance >= (sling ? 24 : 56)) this.pointer.outside = true;
+    if ((sling || this.pointer.outside) && distance < (sling ? 18 : 40) + (w.aim.cancelAt ? 6 : 0)) {
+      w.aim.cancelAt ??= { x: cx, y: cy };
+      return;
+    }
+    if (w.aim.cancelAt) w.beginAim();
+    if (sling) w.setAim(cx - x, cy - y);
+    else w.setAim(x - cx, Math.min(y - cy, -10));
   }
 
   private bindInput(): void {
@@ -463,13 +488,15 @@ export class Game {
       if (e.target instanceof Element && e.target.closest('button, a, input, select, textarea, [role="button"], [role="switch"], .screen, .levelup, .debug')) return;
       this.audio.unlock();
       e.preventDefault();
+      this.turn.key = '';
       this.pointer.id = e.pointerId;
       const p = this.toLogical(e);
       this.pointer.sx = p.x;
       this.pointer.sy = p.y;
+      this.pointer.outside = false;
       surface.setPointerCapture(e.pointerId);
       w.beginAim();
-      if (this.profile.settings.aimMode === 'direct' || w.arcade?.pointer) this.aimAt(p.x, p.y);
+      if (w.aim.active) this.aimAt(p.x, p.y);
     });
     surface.addEventListener('pointermove', (e) => {
       if (e.pointerId !== this.pointer.id || !this.controlsEnabled || !this.world?.aim.active) return;
@@ -479,11 +506,12 @@ export class Game {
     });
     const up = (e: PointerEvent) => {
       if (e.pointerId !== this.pointer.id) return;
+      this.renderer.pull = null;
       this.pointer.id = -1;
       if (surface.hasPointerCapture(e.pointerId)) surface.releasePointerCapture(e.pointerId);
       const w = this.world;
       if (!w || !w.aim.active) return;
-      if (e.type === 'pointercancel' || e.type === 'lostpointercapture' || !this.controlsEnabled) w.cancelAim();
+      if (e.type === 'pointercancel' || e.type === 'lostpointercapture' || !this.controlsEnabled || w.aim.cancelAt) w.cancelAim();
       else {
         w.release();
         this.tut.launched = true;
@@ -492,6 +520,17 @@ export class Game {
     surface.addEventListener('pointerup', up);
     surface.addEventListener('pointercancel', up);
     surface.addEventListener('lostpointercapture', up);
+    window.addEventListener('blur', () => this.clearInput());
+    window.addEventListener('keyup', (e) => {
+      if (e.code === this.turn.key) this.turn.key = '';
+      this.turn.fine = e.shiftKey;
+      const w = this.world;
+      if (e.code !== 'KeyF' || !w?.aim.active || this.pointer.id >= 0 || w.arcade?.pointer) return;
+      if (!this.controlsEnabled || !this.ui.arenaHudVisible) return this.clearInput();
+      this.turn.key = '';
+      w.release();
+      this.tut.launched = true;
+    });
     window.addEventListener('keydown', (e) => {
       const w = this.world;
       if (e.code === 'Escape' || (e.code === 'KeyP' && w)) {
@@ -499,7 +538,28 @@ export class Game {
         if (!e.repeat) this.ui.back();
         return;
       }
-      if (e.code === 'Space' && w && !this.paused && w.state === 'playing') {
+      if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing ||
+        (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable], .debug'))) return;
+      if (w && this.controlsEnabled && this.ui.arenaHudVisible && !w.arcade?.pointer) {
+        this.turn.fine = e.shiftKey;
+        if (e.code === 'KeyX') { this.clearInput(); return; }
+        const direction = e.code === 'ArrowLeft' || e.code === 'KeyA' ? -1 : e.code === 'ArrowRight' || e.code === 'KeyD' ? 1 : 0;
+        if (direction || e.code === 'KeyF') {
+          e.preventDefault();
+          if (e.repeat || this.pointer.id >= 0 || (w.arcade && !w.arcade.canFire())) return;
+          if (direction) {
+            // Looking along the line is free. Only F starts a hold or streams returning balls.
+            if (!w.aim.active) { w.cancelAim(); w.aim.preview = true; }
+            this.turn = { key: e.code, direction, fine: e.shiftKey, delay: .15 };
+            this.rotateAim(w, direction * (e.shiftKey ? .25 : 2));
+          } else {
+            this.audio.unlock();
+            w.beginAim();
+          }
+          return;
+        }
+      }
+      if (e.code === 'Space' && w && this.controlsEnabled) {
         e.preventDefault();
         // Rebound launches the docked ball with Space.
         if (w.arcade?.pointer) { if (!e.repeat) { w.beginAim(); w.release(); } }
@@ -545,6 +605,14 @@ export class Game {
     // Siege fast-forwards long volleys.
     const ts = (this.slow.t > 0 ? this.slow.scale : 1) * this.timeScale * (this.mode === 'run' ? this.world?.arcade?.timeScale ?? 1 : 1);
     if (!w) return;
+
+    if (this.turn.key) {
+      if (!this.controlsEnabled || !(w.aim.preview || w.aim.active)) this.turn.key = '';
+      else {
+        this.turn.delay -= dt;
+        if (this.turn.delay < 0) this.rotateAim(w, this.turn.direction * (this.turn.fine ? 14 : 100) * Math.min(dt, -this.turn.delay));
+      }
+    }
 
     if (this.mode === 'menu' && this.demo) {
       // Keep the last painted frame behind menus. Never simulate missed time on return.
@@ -596,7 +664,7 @@ export class Game {
         if (isRun) {
           this.audio.play(f.name, f.pitch, f.vol);
           if (f.name === 'charged') this.haptic('select');
-          if (f.name === 'parry') this.haptic('ready');
+          if (f.name === 'parry' || f.name === 'powerBank') this.haptic('ready');
         }
       } else if (f.t === 'slowmo') {
         if (isRun) { this.slow = { t: f.dur, scale: f.scale }; this.haptic('heavy'); }
@@ -631,8 +699,9 @@ export class Game {
     // Surge disables canSurge() the moment it fires, so record its first use here.
     if (w.surge.active > 0) t.surgeHinted = true;
     let hint: string | null = null;
-    this.ui.guideHand(!t.launched && w.state === 'playing' && !this.paused && !w.aim.active, this.profile.settings.aimMode === 'slingshot');
+    this.ui.guideHand(!t.launched && w.state === 'playing' && !this.paused && !w.aim.active && !w.aim.preview, this.profile.settings.aimMode === 'slingshot');
     if (w.state !== 'playing' || this.paused) hint = null;
+    else if (w.aim.preview || w.aim.cancelAt) hint = null;
     else if (!t.launched) hint = this.profile.settings.aimMode === 'slingshot' ? i18n('hint.slingshot') : i18n('hint.drag');
     else if (t.t < 9 && w.run.kills < 3) hint = i18n('hint.power');
     else if (t.t < 20 && w.resonance.nodes.length && !w.resonance.completed) hint = i18n('hint.signals');

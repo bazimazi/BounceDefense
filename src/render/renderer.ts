@@ -17,7 +17,7 @@ import { BOUNTY, WEAK_POINT, MOMENTUM_COLORS, momentumName, PARRY_WINDOW, timeTo
 import { effectiveTier } from '../sim/physics';
 import { FURY } from '../sim/director';
 import { Particles } from './particles';
-import { clearArenaArt, createArenaSurface, drawArenaAtmosphere, drawArenaLighting } from './arena';
+import { clearArenaArt, createArenaSurface, drawArenaAtmosphere, drawArenaLighting, drawFloorAtmosphere } from './arena';
 import { drawResonance } from './resonance';
 import { clearCoreArt, coreSprite, orbLighting } from './cores';
 import { clearEnemyArt, drawEnemyShadow, drawEnemyShell, drawEnemyInsignia, enemyShape, eyeAnchor, shade } from './enemy-art';
@@ -112,9 +112,14 @@ export class Renderer {
   time = 0;
   private glow = new Map<string, HTMLCanvasElement>();
   private bg: HTMLCanvasElement | null = null;
+  private litFloor: HTMLCanvasElement | null = null;
+  private floorFrame = -1;
   private bgArena = '';
   private dark: HTMLCanvasElement | null = null;
   private trace: number[] = [];
+  private banks: number[] = [];
+  /** Live gesture in board coordinates. Only used while slingshot aiming. */
+  pull: Readonly<{ sx: number; sy: number; x: number; y: number; outside: boolean }> | null = null;
   opts: RenderOptions = { shake: true, damageNumbers: true, previewBounces: 1, reduceFlashes: false };
   /** Emoji upgrade icons are rasterised once; the HUD build strip then blits them. */
   private iconSprites = new Map<string, HTMLCanvasElement>();
@@ -230,7 +235,7 @@ export class Renderer {
     clearCoreArt();
     clearEnemyArt();
     this.particles.clearArt();
-    this.bg = this.shadow = this.dark = null;
+    this.bg = this.litFloor = this.shadow = this.dark = null;
     this.bumper = this.idleTurret = null;
     this.glow.clear();
     this.barrierArt.clear();
@@ -263,6 +268,7 @@ export class Renderer {
     this.flash.a = 0;
     this.hurtFlash = 0;
     this.launcherRecoil = 0;
+    this.pull = null;
     this.lastHand = 0;
     this.hullGhost = 1;
     this.bossGhost = 1;
@@ -596,6 +602,8 @@ export class Renderer {
     // Rebound hands the line to the paddle: the launcher sleeps.
     if (w.arcade instanceof ReboundRun) drawRebound(ctx, w.arcade, w.build.stats.radius, this.reducedMotion?.matches ? 0 : this.time, FONT, (x, y, r, c, a) => this.drawLight(x, y, r, c, a));
     else this.drawLauncher(w);
+    if (this.pull && w.aim.active && !w.aim.cancelAt) this.drawPull(w, this.pull);
+    if (w.aim.cancelAt || w.aim.preview) this.drawAimPrompt(w);
     if (w.flags.has('sentinel')) this.drawSentinels(w);
     for (const b of w.balls) this.drawBall(w, b);
     if (w.arcade) for (const b of w.balls) if (b.kind === 'main' && b.state === 'flight') drawBouncePips(ctx, w.arcade, b.x, b.y, b.r, b.wallBounces, this.time);
@@ -648,11 +656,19 @@ export class Renderer {
     const ctx = this.ctx;
     const tier = this.quality.tier;
     const density = Math.max(1, Math.min(2, Math.ceil(this.canvas.width / W * 2) / 2));
-    const key = w.arena.id + ':' + density + ':' + (tier === 1);
+    const key = w.arena.id + ':' + density + ':' + tier;
     if (!this.bg || this.bgArena !== key) {
       if (this.bg) this.bg.width = 0;
+      if (this.litFloor) this.litFloor.width = 0;
+      this.litFloor = null;
       const bg = createArenaSurface(w.arena, density);
-      if (tier === 1) {
+      if (tier === 2) {
+        this.litFloor = document.createElement('canvas');
+        this.litFloor.width = bg.width;
+        this.litFloor.height = bg.height;
+        this.litFloor.getContext('2d', { alpha: false })!.scale(density, density);
+        this.floorFrame = -1;
+      } else if (tier === 1) {
         const floor = bg.getContext('2d')!;
         drawArenaLighting(floor, w.arena, 0);
         this.post.finish(floor, false, false);
@@ -663,8 +679,18 @@ export class Renderer {
       // The bake is a long frame, not evidence of a slow device.
       this.quality.restart();
     }
-    ctx.drawImage(this.bg, 0, 0, W, H);
-    if (this.quality.tier > 0) drawArenaAtmosphere(ctx, w.arena, this.reducedMotion?.matches ? 0 : this.time, this.hq);
+    const time = this.reducedMotion?.matches ? 0 : this.time;
+    // High refreshes the slow lighting every half pixel of fog drift. Keep the moving
+    // rail lights, motes, signals, gameplay and input feedback at the full frame rate.
+    const frame = Math.floor(time * 12);
+    if (this.litFloor && this.floorFrame !== frame) {
+      const floor = this.litFloor.getContext('2d')!;
+      floor.drawImage(this.bg, 0, 0, W, H);
+      drawFloorAtmosphere(floor, w.arena, time);
+      this.floorFrame = frame;
+    }
+    ctx.drawImage(this.litFloor ?? this.bg, 0, 0, W, H);
+    if (tier > 0) drawArenaAtmosphere(ctx, w.arena, time, this.hq);
   }
 
   private decalArt = new Map<string, HTMLCanvasElement>();
@@ -2284,10 +2310,61 @@ export class Renderer {
     ctx.globalCompositeOperation = 'source-over';
   }
 
-  private drawAim(w: World): void {
-    if (!w.aim.active || w.state !== 'playing' || !w.canAimShot()) return;
+  /** Two fine elastic bands point back to the press. The chevron shows the actual launch angle. */
+  private drawPull(w: World, pull: NonNullable<Renderer['pull']>): void {
     const ctx = this.ctx;
-    const res = traceAim(w, 520 + this.opts.previewBounces * 260, this.opts.previewBounces, this.trace);
+    const { sx, sy, x, y } = pull;
+    const angle = Math.atan2(w.aim.dy, w.aim.dx);
+    const ink = w.isPowerWindow() ? '#ffe3a3' : '#91f5ed';
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.lineJoin = ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-w.aim.dy * 12, w.aim.dx * 12);
+    ctx.lineTo(x - sx, y - sy);
+    ctx.lineTo(w.aim.dy * 12, -w.aim.dx * 12);
+    ctx.lineWidth = 4; ctx.strokeStyle = '#050e1a88'; ctx.stroke();
+    ctx.lineWidth = 1.6; ctx.strokeStyle = ink + '99'; ctx.stroke();
+    ctx.rotate(angle);
+    arc(ctx, 0, 0, 15); ctx.fillStyle = '#081721c9'; ctx.fill();
+    ctx.lineWidth = 2; ctx.strokeStyle = ink; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-3, -7); ctx.lineTo(5, 0); ctx.lineTo(-3, 7);
+    ctx.lineWidth = 3; ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawAimPrompt(w: World): void {
+    const ctx = this.ctx;
+    const spot = w.aim.cancelAt;
+    const waiting = this.pull && !this.pull.outside;
+    const color = spot && !waiting ? '#ffafa3' : '#b1f3ff';
+    ctx.save();
+    if (spot) {
+      arc(ctx, spot.x, spot.y, 23);
+      ctx.fillStyle = waiting ? '#081721c9' : '#251222ef'; ctx.fill();
+      ctx.strokeStyle = color; ctx.lineWidth = 2.5; ctx.stroke();
+      ctx.beginPath();
+      if (waiting) {
+        ctx.moveTo(spot.x, spot.y - 10); ctx.lineTo(spot.x, spot.y + 9);
+        ctx.moveTo(spot.x - 8, spot.y + 2); ctx.lineTo(spot.x, spot.y + 10); ctx.lineTo(spot.x + 8, spot.y + 2);
+      } else {
+        ctx.moveTo(spot.x - 8, spot.y - 8); ctx.lineTo(spot.x + 8, spot.y + 8);
+        ctx.moveTo(spot.x + 8, spot.y - 8); ctx.lineTo(spot.x - 8, spot.y + 8);
+      }
+      ctx.lineCap = 'round'; ctx.lineWidth = 4; ctx.stroke();
+    }
+    const text = waiting ? t('canvas.pullAim') : spot ? t('canvas.cancelAim') : t('canvas.keyAim');
+    ctx.font = `800 ${Math.max(14, 9 / this.scale)}px ${FONT}`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = color;
+    ctx.fillText(text, W / 2, H - 33, W - 220);
+    ctx.restore();
+  }
+
+  private drawAim(w: World): void {
+    if ((!w.aim.active && !w.aim.preview) || w.aim.cancelAt || w.state !== 'playing' || !w.canAimShot()) return;
+    const ctx = this.ctx;
+    const res = traceAim(w, 520 + this.opts.previewBounces * 260, this.opts.previewBounces, this.trace, this.banks);
     const pts = this.trace;
     const powered = w.isPowerWindow();
     const color = powered ? '#ffe3a3' : '#d9faff';
@@ -2327,14 +2404,17 @@ export class Renderer {
       }
       acc -= len;
       total += len;
-      // Each bounce point gets a small flare.
-      if (i < pts.length - 2 && Number.isFinite(pts[i + 2])) {
-        ctx.globalAlpha = .9;
-        this.drawGlow(pts[i], pts[i + 1], 12, powered ? '#ffe3a3' : '#8edafa', .8);
-      }
     }
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
+    // Only mark real rebounds. Curves and the exits of portals are also vertices of the path.
+    for (let i = 0; i < this.banks.length; i += 2) {
+      const x = this.banks[i], y = this.banks[i + 1];
+      this.drawGlow(x, y, 16, powered ? '#ffe3a3' : '#8edafa', .8);
+      arc(ctx, x, y, 6); ctx.fillStyle = '#071622'; ctx.fill();
+      ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.stroke();
+      arc(ctx, x, y, 2); ctx.fillStyle = color; ctx.fill();
+    }
     // A mint diamond with inward brackets marks each reachable, unlit signal.
     // Draw over the guide, keeping the gold treatment exclusive to completed links.
     if (res.signals) {
@@ -2360,12 +2440,14 @@ export class Renderer {
         ctx.restore();
       }
     }
-    if (res.enemy) {
-      const { x, y, r } = res.enemy;
+    const target = res.enemy ?? res.target;
+    if (target) {
+      const { x, y, r } = target;
       const radius = r + 8;
       const spin = this.reducedMotion?.matches ? 0 : this.time * 1.5;
-      // Lock-on reticle.
-      ctx.strokeStyle = '#ffe3a3'; ctx.lineWidth = 2.1;
+      const blocked = res.contact === 'shield' || res.contact === 'bankRequired';
+      const ink = blocked ? '#ffab86' : res.contact === 'weak' ? '#ffe066' : color;
+      ctx.strokeStyle = ink; ctx.lineWidth = 2.1;
       for (let i = 0; i < 4; i++) {
         const a = Math.PI / 4 + i * TAU / 4 + spin;
         arc(ctx, x, y, radius, a - .25, a + .25); ctx.stroke();
@@ -2373,8 +2455,32 @@ export class Renderer {
         ctx.moveTo(x + Math.cos(a) * (radius + 3), y + Math.sin(a) * (radius + 3));
         ctx.lineTo(x + Math.cos(a) * (radius + 8), y + Math.sin(a) * (radius + 8)); ctx.stroke();
       }
-      this.drawLight(res.ex, res.ey, 10, '#ffe3a3', .9);
-      arc(ctx, res.ex, res.ey, 3); ctx.fillStyle = '#fff4cd'; ctx.fill();
+      this.drawLight(res.ex, res.ey, 14, ink, .9);
+      if (blocked) {
+        ctx.beginPath();
+        ctx.moveTo(res.ex - 6, res.ey - 6); ctx.lineTo(res.ex + 6, res.ey + 6);
+        ctx.moveTo(res.ex + 6, res.ey - 6); ctx.lineTo(res.ex - 6, res.ey + 6);
+        ctx.lineWidth = 6; ctx.strokeStyle = '#100b13'; ctx.stroke();
+        ctx.lineWidth = 3; ctx.strokeStyle = ink; ctx.stroke();
+      } else {
+        arc(ctx, res.ex, res.ey, 4); ctx.fillStyle = ink; ctx.fill();
+      }
+      const label = res.contact === 'shield' && res.banked && w.aim.holdTime < POWER_START ? t('canvas.holdBank')
+        : res.contact === 'shield' && res.enemy ? t('canvas.blocked', { n: 3 - res.enemy.phase })
+        : res.contact === 'bankBreak' ? t('canvas.bankBreak')
+        : res.contact === 'powerBank' ? t('fx.powerBank')
+        : res.contact === 'bankRequired' ? t('arcade.bankFirst')
+        : res.contact === 'weak' ? t('canvas.weak', { n: WEAK_POINT.mult }) : '';
+      if (label) {
+        ctx.font = `800 15px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        const width = Math.min(210, ctx.measureText(label).width + 24);
+        const cx = clamp(x, width / 2 + 14, W - width / 2 - 14);
+        const cy = y - radius - 32 < FIELD_TOP + 56 ? y + radius + 32 : y - radius - 32;
+        roundRect(ctx, cx - width / 2, cy - 14, width, 28, 10);
+        ctx.fillStyle = '#08131ef5'; ctx.fill();
+        ctx.strokeStyle = ink; ctx.lineWidth = 1.5; ctx.stroke();
+        ctx.fillStyle = ink; ctx.fillText(label, cx, cy + 1, width - 12);
+      }
     }
     ctx.restore();
   }
@@ -2411,7 +2517,7 @@ export class Renderer {
     const live = charged ? '#ffe3a3' : color;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    if (w.aim.active && w.hand > 0) {
+    if ((w.aim.active || w.aim.preview) && !w.aim.cancelAt && w.hand > 0) {
       // A searchlight cone thrown up the field along the aim.
       ctx.save();
       ctx.translate(LAUNCHER_X, LAUNCHER_Y); ctx.rotate(ang);
@@ -2446,7 +2552,7 @@ export class Renderer {
       drawTurret(ctx, LAUNCHER_X, LAUNCHER_Y, ang, color, core.id,
         recoil * (this.opts.reduceFlashes ? .45 : 1), charged, w.hand > 0, this.reducedMotion?.matches ? 0 : this.time);
     }
-    if (!w.arcade && w.aim.active && w.canAimShot() && !w.aim.streamed) {
+    if (!w.arcade && w.aim.active && !w.aim.cancelAt && w.canAimShot() && !w.aim.streamed) {
       const t = clamp(w.aim.holdTime / STREAM_START, 0, 1);
       const start = -Math.PI / 2;
       const radius = 48;
@@ -2754,7 +2860,7 @@ export class Renderer {
     rule.addColorStop(0, '#7ef0d200'); rule.addColorStop(.5, '#7ef0d290'); rule.addColorStop(1, '#7ef0d200');
     ctx.fillStyle = rule; ctx.fillRect(0, FIELD_TOP - 2, W, 1);
     // Prompt by the launcher while waiting for the shot.
-    if (a.canFire() && !w.aim.active && w.endTimer < 0) {
+    if (a.canFire() && !w.aim.active && !w.aim.preview && w.endTimer < 0) {
       ctx.globalAlpha = .55 + .35 * Math.sin(this.time * 3);
       label(a instanceof ReboundRun ? t('arcade.hud.launch') : t('arcade.hud.aim'), LAUNCHER_X, LAUNCHER_Y + 38, 'center', '#cfe3ff', 10);
       ctx.globalAlpha = 1;
@@ -2881,7 +2987,7 @@ export class Renderer {
     // Shot coaching only while it is actionable: aiming, or with overdrive to spend.
     const circuit = w.resonance;
     const aiming = w.aim.active;
-    if (aiming || circuit.overdrive > 0) {
+    if (!w.aim.cancelAt && !w.aim.preview && (aiming || circuit.overdrive > 0)) {
       ctx.textAlign = 'center'; ctx.font = `800 ${smallText(11)}px ${FONT}`;
       ctx.fillStyle = w.isPowerWindow() || (circuit.overdrive > 0 && !aiming) ? '#ffe3a3' : '#a9c0d3';
       ctx.fillText(aiming && !w.canAimShot() ? t('canvas.holdStream') : w.isPowerWindow() ? t('canvas.releasePower') : aiming ?

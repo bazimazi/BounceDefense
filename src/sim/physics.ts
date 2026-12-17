@@ -1,12 +1,12 @@
 import { t, type UiKey } from '../i18n';
 import { angleDiff, clamp, closestOnSegment, reflect, segmentsCross, type Vec2 } from '../core/math';
-import { ballHitEnemy, sparkNearest } from './combat';
+import { ballHitEnemy, sparkNearest, weakPointAt } from './combat';
 import { isPickup, TrickshotRun, type Target } from './arcade';
 import {
   FIELD_TOP, FLOOR_Y, H, LAUNCHER_X, LAUNCHER_Y, SIM_DT, TRAIL_LEN, W,
   type Ball, type Enemy, type Segment,
 } from './types';
-import { momentumTier, POWER_MOMENTUM, TIER_SPEED, type World } from './world';
+import { BANK_SURGE, momentumTier, POWER_MOMENTUM, TIER_SPEED, type World } from './world';
 import { SIGNAL_MOMENTUM, SIGNAL_RADIUS } from './resonance';
 
 /** Balls may never travel closer to horizontal than this (prevents endless side-to-side loops). */
@@ -404,6 +404,29 @@ function collideObstacles(w: World, b: Ball): void {
   }
 }
 
+function shieldBlocks(e: Enemy, ny: number, after = 0): boolean {
+  return e.def.ai === 'shielder' && e.phase < 3 && ny > 0.45 && e.st.frozenT <= after;
+}
+
+/** A direct first contact (including a block) spends this ball's chance. Other balls in
+ * its volley can still win the bonus, even if another volley has launched in the meantime. */
+function claimBank(w: World, b: Ball, e: Enemy, blocked: boolean): boolean {
+  const bonus = b.bankBonus;
+  if (!bonus) return false;
+  b.bankBonus = undefined;
+  if (bonus.claimed || !b.wallBounces) return false;
+  bonus.claimed = true;
+  w.powerBanks++;
+  w.chargeSurge(BANK_SURGE);
+  if (blocked) e.phase = 3;
+  const color = '#ffe39b';
+  w.emit({ t: 'sfx', name: 'powerBank' });
+  w.emit({ t: 'ring', x: e.x, y: e.y, r: e.r + 28, color, dur: .34 });
+  w.emit({ t: 'burst', x: b.x, y: b.y, color: blocked ? '#4fd1ff' : color, n: 12, speed: 220 });
+  w.emit({ t: 'text', x: e.x, y: e.y - e.r - 12, text: t(blocked ? 'fx.bankBreak' : 'fx.powerBank'), color });
+  return true;
+}
+
 function collideEnemies(w: World, b: Ball): void {
   w.grid.query(b.x, b.y, b.r, w.q);
   for (const e of w.q) {
@@ -423,7 +446,9 @@ function collideEnemies(w: World, b: Ball): void {
     const nx = dx / d;
     const ny = dy / d;
     // Shielder: frontal (downward-facing) shield deflects hits from below.
-    if (e.def.ai === 'shielder' && e.phase < 3 && ny > 0.45 && e.st.frozenT <= 0) {
+    const blocked = shieldBlocks(e, ny);
+    const bank = claimBank(w, b, e, blocked);
+    if (blocked && !bank) {
       bounceCircle(b, e.x, e.y, e.r);
       e.flash = 0.05;
       e.phase++; // shields crack after 3 blocks
@@ -681,21 +706,34 @@ export function stepBall(w: World, b: Ball, dt: number): void {
 /** Marks a teleport/phase in a traced polyline: renderers must not join across it. */
 export const TRACE_BREAK = NaN;
 
+export interface AimTrace {
+  ex: number;
+  ey: number;
+  enemy: Enemy | null;
+  target?: Target;
+  signals: number;
+  banked?: boolean;
+  /** First contact assuming the target stays put. Cooldowns and weak point rotation advance. */
+  contact?: 'shield' | 'weak' | 'hit' | 'bankRequired' | 'bankBreak' | 'powerBank';
+}
+
 /**
  * Traces the path a launched ball would take, stopping at the first enemy. It uses the
  * same reflection rules, speed and per-tick steering (gravity wells, magnets, homing,
  * gravity storms) as the real ball, and follows portals, Rift Phase and safety-net
  * floor bounces. Writes polyline points to `out`; a TRACE_BREAK pair separates jumps.
  */
-export function traceAim(w: World, maxLen: number, maxBounces: number, out: number[]): { ex: number; ey: number; enemy: Enemy | null; target?: Target; signals: number } {
+export function traceAim(w: World, maxLen: number, maxBounces: number, out: number[], banks?: number[]): AimTrace {
   out.length = 0;
+  if (banks) banks.length = 0;
   const st = w.build.stats;
   const g = {
     x: LAUNCHER_X, y: LAUNCHER_Y - 16, dx: w.aim.dx, dy: w.aim.dy, r: st.radius,
     wallBounces: 0, boost: 1, momentum: Math.max(st.momentumStart, w.savedMomentum[w.savedMomentum.length - 1] ?? 0),
   };
   out.push(g.x, g.y);
-  if (w.isPowerWindow()) g.momentum += POWER_MOMENTUM * st.momentumGain;
+  const powered = w.isPowerWindow();
+  if (powered) g.momentum += POWER_MOMENTUM * st.momentumGain;
   const nodes = w.resonance.nodes;
   const reach2 = (g.r + SIGNAL_RADIUS) ** 2;
   let signals = 0;
@@ -855,6 +893,7 @@ export function traceAim(w: World, maxLen: number, maxBounces: number, out: numb
     if (g.x < g.r - 2 || g.x > W - g.r + 2) g.x = clamp(g.x, g.r, W - g.r);
     if (bounced) {
       out.push(g.x, g.y);
+      banks?.push(g.x, g.y);
       curved = 0;
       bounces++;
       if (bounces > maxBounces) return { ex: g.x, ey: g.y, signals, enemy: null };
@@ -865,9 +904,16 @@ export function traceAim(w: World, maxLen: number, maxBounces: number, out: numb
     }
     w.grid.query(g.x, g.y, g.r, w.q2);
     for (const e of w.q2) {
-      if (e.alive && (e.x - g.x) ** 2 + (e.y - g.y) ** 2 < (e.r + g.r) ** 2) {
+      const after = flightTime - SIM_DT;
+      if (e.alive && !e.phased && e.spawnT + after >= .1 && (e.x - g.x) ** 2 + (e.y - g.y) ** 2 < (e.r + g.r) ** 2) {
         out.push(g.x, g.y);
-        return { ex: g.x, ey: g.y, signals, enemy: e };
+        const dx = g.x - e.x, dy = g.y - e.y;
+        const bank = powered && g.wallBounces > 0;
+        const frozenOnLaunch = powered && w.build.has('stasis_field') && after < (e.boss ? .3 : .9);
+        const blocked = !frozenOnLaunch && shieldBlocks(e, dy / (Math.hypot(dx, dy) || 1), after);
+        const contact = blocked ? (bank ? 'bankBreak' : 'shield')
+          : weakPointAt(e, Math.atan2(dy, dx), after) ? 'weak' : bank ? 'powerBank' : 'hit';
+        return { ex: g.x, ey: g.y, signals, enemy: e, contact, banked: g.wallBounces > 0 };
       }
     }
     if (w.arcade) {
@@ -877,7 +923,8 @@ export function traceAim(w: World, maxLen: number, maxBounces: number, out: numb
         // A crystal that would shatter lets the preview fly on, as the ball will; anything it bounces off ends it.
         if (a instanceof TrickshotRun && a.passes(tg, g.wallBounces)) continue;
         out.push(g.x, g.y);
-        return { ex: g.x, ey: g.y, signals, enemy: null, target: tg };
+        const contact = tg.kind === 'bank' && !g.wallBounces ? 'bankRequired' : 'hit';
+        return { ex: g.x, ey: g.y, signals, enemy: null, target: tg, contact };
       }
     }
     if (g.y > FLOOR_Y) {
@@ -894,6 +941,7 @@ export function traceAim(w: World, maxLen: number, maxBounces: number, out: numb
         g.y = FLOOR_Y - 0.5;
         g.dy = -Math.abs(g.dy);
         out.push(g.x, g.y);
+        banks?.push(g.x, g.y);
         bounces++;
         if (bounces > maxBounces) return { ex: g.x, ey: g.y, signals, enemy: null };
       } else break path;

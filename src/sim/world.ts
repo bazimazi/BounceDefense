@@ -123,6 +123,7 @@ export const POWER_START = 0.55;
 export const POWER_END = 0.95;
 export const STREAM_START = 1.15;
 export const POWER_MOMENTUM = 5;
+export const BANK_SURGE = 8;
 /** Level-ups with only Repair and Salvage left resolve on their own: Repair below this share of the hull. */
 export const AUTO_REPAIR_BELOW = 0.85;
 /** Default Tactical Recall cooldown; builds change it through the `recallCooldown` stat. */
@@ -293,11 +294,16 @@ export class World {
   launchQueue = 0;
   launchTimer = 0;
   powerQueue = 0;
+  private powerVolley?: Ball['bankBonus'];
+  powerBanks = 0;
   recallCooldown = 0;
   powerShots = 0;
   recalls = 0;
   parried = 0;
-  aim = { active: false, dx: 0, dy: -1, holdTime: 0, streamed: false };
+  aim = {
+    active: false, dx: 0, dy: -1, holdTime: 0, streamed: false,
+    preview: false, cancelAt: null as { x: number; y: number } | null,
+  };
   private streamEligible = false;
   private returnShot: { ball: Ball; powered: boolean } | null = null;
 
@@ -1009,6 +1015,8 @@ export class World {
     // A Siege volley keeps the angle it was fired at: no re-aiming until every ball is home.
     if (this.arcade?.kind === 'siege' && !this.arcade.canFire()) return;
     this.returnShot = null;
+    this.aim.preview = false;
+    this.aim.cancelAt = null;
     this.streamEligible = !this.arcade && this.balls.some(b => b.kind === 'main' && !b.dead);
     this.aim.active = true;
     this.aim.holdTime = 0;
@@ -1021,12 +1029,13 @@ export class World {
   }
 
   isPowerWindow(): boolean {
-    return !this.arcade && this.aim.active && !this.aim.streamed &&
+    return !this.arcade && this.aim.active && !this.aim.cancelAt && !this.aim.streamed &&
       this.aim.holdTime >= POWER_START && this.aim.holdTime <= POWER_END && this.canAimShot();
   }
 
   release(): void {
     if (!this.aim.active) return;
+    if (this.aim.cancelAt) return this.cancelAim();
     if (this.arcade) {
       // Arcade shots are deliberate turns: no power window, no streaming, nothing while a shot is out.
       this.aim.active = false;
@@ -1036,7 +1045,7 @@ export class World {
       this.launchQueue = Math.max(this.launchQueue, this.hand);
       return;
     }
-    if (this.hand > 0) this.powerQueue = this.isPowerWindow() ? this.hand : 0;
+    if (this.hand > 0) this.queuePower(this.isPowerWindow() ? this.hand : 0);
     else {
       // Never bank a stray tap for a ball still in flight, or fire a whole recalled volley.
       let first: Ball | undefined;
@@ -1051,6 +1060,8 @@ export class World {
 
   cancelAim(): void {
     this.aim.active = false;
+    this.aim.preview = false;
+    this.aim.cancelAt = null;
     this.returnShot = null;
   }
 
@@ -1406,11 +1417,11 @@ export class World {
     if (this.returnShot && this.returnShot.ball.dead) {
       if (this.hand > 0 && this.endTimer < 0) {
         this.launchQueue = 1;
-        this.powerQueue = this.returnShot.powered ? 1 : 0;
+        this.queuePower(this.returnShot.powered ? 1 : 0);
       }
       this.returnShot = null;
     }
-    if (this.aim.active) {
+    if (this.aim.active && !this.aim.cancelAt) {
       this.aim.holdTime += dt;
       if (this.aim.holdTime - dt < POWER_START && this.isPowerWindow()) this.emit({ t: 'sfx', name: 'charged' });
       // Holding keeps a stream going: balls returning mid-hold are re-fired along the aim.
@@ -1515,6 +1526,11 @@ export class World {
     compact(this.balls, activeBall);
   }
 
+  private queuePower(count: number): void {
+    this.powerQueue = count;
+    this.powerVolley = count ? { claimed: false } : undefined;
+  }
+
   /** Fires queued balls one after another along the aim. */
   private updateLaunch(dt: number, gap = 0.075): void {
     const st = this.build.stats;
@@ -1533,6 +1549,7 @@ export class World {
         this.powerQueue--;
         this.powerShots++;
         b.powered = true;
+        b.bankBonus = this.powerVolley;
         b.dmgMult *= 1.45;
         b.momentum += POWER_MOMENTUM * st.momentumGain;
         this.emit({ t: 'ring', x: LAUNCHER_X, y: LAUNCHER_Y, r: 62, color: '#ffe3a3' });
@@ -1817,7 +1834,7 @@ export class World {
       kills: r.kills, eliteKills: r.eliteKills, bossesDefeated: r.bossesDefeated, bossFightTimes: r.bossFightTimes,
       bossNoDamage: r.bossNoDamage && r.bossesDefeated.length > 0,
       damageDealt: r.damageDealt, damageTaken: r.damageTaken, healed: r.healed, bestCombo: r.bestCombo,
-      powerShots: this.powerShots, starfalls: this.resonance.completed, recalls: this.recalls, parried: this.parried,
+      powerShots: this.powerShots, powerBanks: this.powerBanks, starfalls: this.resonance.completed, recalls: this.recalls, parried: this.parried,
       maxWallChain: r.maxWallChain, maxBounceChain: r.maxBounceChain, maxBallsInFlight: r.maxBallsInFlight,
       maxBallsOwned: r.maxBallsOwned, maxMomentumTier: r.maxMomentumTier, fireKills: r.fireKills,
       lightningKills: r.lightningKills, explosionKills: r.explosionKills, bleedKills: r.bleedKills,

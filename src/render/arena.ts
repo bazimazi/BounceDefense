@@ -465,20 +465,25 @@ function seamRunners(ctx: CanvasRenderingContext2D, arena: ArenaDef, time: numbe
   }
 }
 
+/** The fog and light shafts drift at most six board pixels per second. */
+export function drawFloorAtmosphere(ctx: CanvasRenderingContext2D, arena: ArenaDef, time: number): void {
+  ctx.save();
+  ctx.beginPath(); ctx.rect(12, FIELD_TOP, W - 24, DEFENSE_Y - FIELD_TOP); ctx.clip();
+  ctx.globalAlpha = .32;
+  fogLayer(ctx, fogTile('#000000'), 420, time * 6, time * -3);
+  ctx.restore();
+  drawArenaLighting(ctx, arena, time);
+}
+
 export function drawArenaAtmosphere(ctx: CanvasRenderingContext2D, arena: ArenaDef, time: number, rich = true): void {
   ctx.save();
   ctx.beginPath(); ctx.rect(12, FIELD_TOP, W - 24, DEFENSE_Y - FIELD_TOP); ctx.clip();
   const color = arena.theme.accent;
-  // Cloud shadows: dark haze drifting slowly, so the floor lighting is never uniform.
   if (rich) {
-    ctx.globalAlpha = .32;
-    fogLayer(ctx, fogTile('#000000'), 420, time * 6, time * -3);
-    ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'lighter';
     seamRunners(ctx, arena, time);
     ctx.globalCompositeOperation = 'source-over';
   }
-  if (rich) drawArenaLighting(ctx, arena, time);
   // Deterministic drifting motes: visual time never enters simulation state.
   for (let i = 0; i < 30; i++) {
     let x = 20 + ((i * 137.51 + Math.sin(time * .2 + i) * 14) % 500 + 500) % 500;

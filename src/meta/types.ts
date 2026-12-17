@@ -210,6 +210,7 @@ export interface RunSummary {
   /** Damage meter: [skill, damage] pairs, largest first (see `World.damageBy`). */
   damageBy?: [string, number][];
   powerShots?: number;
+  powerBanks?: number;
   starfalls?: number;
   recalls?: number;
   parried?: number;

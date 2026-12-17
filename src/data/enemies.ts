@@ -19,7 +19,7 @@ export const ENEMIES: EnemyDef[] = [
     shape: 'square', color: '#9a8cff', material: 'metal', ai: 'walker',
   },
   {
-    id: 'shielder', name: 'Shielder', desc: 'A frontal shield deflects anything from below.', tip: 'Bank shots off the top wall hit its unprotected back. The shield cracks after 3 blocks.',
+    id: 'shielder', name: 'Shielder', desc: 'A frontal shield deflects ordinary hits from below.', tip: 'Release on gold and bank off a wall to smash the shield. You can also hit its back or wear the shield down with 3 blocks.',
     hp: 34, speed: 20, radius: 18, armor: 0, damage: 7, xp: 2, coins: 2, threat: 2,
     shape: 'hex', color: '#4fd1ff', material: 'metal', ai: 'shielder',
   },

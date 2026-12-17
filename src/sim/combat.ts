@@ -1,4 +1,5 @@
 import { t } from '../i18n';
+import { angleDiff } from '../core/math';
 import { REACTION_MAP } from '../data/synergies';
 import type { Element } from '../data/types';
 import { bossMitigation } from './bosses';
@@ -81,14 +82,18 @@ function bolster(w: World, dead: Enemy): void {
 }
 
 // ------------------------------------------------------------------ direct hits
-/** Resolves a ball striking an enemy. Returns true when the ball passes through. */
+/** Ball contacts happen before the enemy's next update. Preview the rotating arc without moving it. */
+export function weakPointAt(e: Enemy, angle: number, after = 0): boolean {
+  if (!hasWeakPoint(e) || e.weakCd > after) return false;
+  const facing = e.weakA + after * WEAK_POINT.turn * (e.id % 2 ? 1 : -1);
+  return Math.abs(angleDiff(angle, facing)) <= WEAK_POINT.arc;
+}
+
 /** A ball meeting an elite or boss within its open weak point's arc: the spot flares, then closes and turns away. */
 function strikesWeakPoint(w: World, b: Ball, e: Enemy): boolean {
-  if (!hasWeakPoint(e) || e.weakCd > 0) return false;
+  if (!hasWeakPoint(e)) return false;
   const a = Math.atan2(b.y - e.y, b.x - e.x);
-  let d = Math.abs(a - e.weakA) % (Math.PI * 2);
-  if (d > Math.PI) d = Math.PI * 2 - d;
-  if (d > WEAK_POINT.arc) return false;
+  if (!weakPointAt(e, a)) return false;
   e.weakCd = WEAK_POINT.cooldown;
   e.weakA += Math.PI;
   w.run.weakHits++;

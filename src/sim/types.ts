@@ -34,6 +34,8 @@ export interface Ball {
   pierceLeft: number;
   dmgMult: number;
   powered: boolean;
+  /** Shared by the main balls of one power volley, until each makes first contact. */
+  bankBonus?: { claimed: boolean };
   /** Seconds to live for temporary balls; -1 for permanent. */
   life: number;
   recentId: number[];

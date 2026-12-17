@@ -86,6 +86,14 @@ try {
       }
       peak = Math.max(peak, r.particles.n);
       r.draw(w);
+      // Auto can select High, depending on the browser's reported touch capability.
+      if (r.quality.tier === 2) {
+        if (r.litFloor?.width !== r.bg.width || r.litFloor?.height !== r.bg.height) throw Error('incorrect lighting resolution');
+        const cached = r.litFloor;
+        const frame = r.floorFrame;
+        r.draw(w);
+        if (cached !== r.litFloor || frame !== r.floorFrame) throw Error('static floor rebuilt between identical frames');
+      } else if (r.litFloor) throw Error('high lighting surface retained on ' + mode);
       for (let j = 0; j < 4; j++) await new Promise(resolve => requestAnimationFrame(resolve));
       if (!Number.isFinite(w.time) || !w.time || g.world !== w || !r.bg.width) throw Error('stalled ' + mode + ' ' + w.arena.id);
       g.finishRun(true);

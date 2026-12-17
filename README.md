@@ -34,6 +34,7 @@ npx playwright-core install chromium firefox webkit # install the three test eng
 npm run test:ui                # all three engines: every tab, segment, sheet and overlay plus gameplay flows
 npm run test:frames            # live frame intervals at all four graphics settings
 npm run test:shots             # signal guide, early release, solo stream and timed Recall (ENGINE selects browser)
+npm run test:contacts          # compare the aim guide with shield, weak point, Trickshot and power bank outcomes
 npm run test:stability         # context recovery, denied services and 24 crowded runs (ENGINE selects browser)
 npm run test:ui:back           # Back/forward across tabs, sheets, dialogs, paused runs and reload (ENGINE selects browser)
 npm run test:ui:motion         # tab/segment transitions, sheets, purchase feedback and the draft deal
@@ -271,8 +272,9 @@ All artwork remains procedural, with no downloaded assets or new dependencies.
 
 | Action | Touch | Desktop |
 | --- | --- | --- |
-| Aim | Drag anywhere (or pull back in *Slingshot* mode) | Drag with the mouse |
-| Launch | Release | Release |
+| Aim | Drag anywhere or pull back in *Slingshot* mode | Drag, use ← / → or A / D, or hold Shift to fine-tune |
+| Launch | Release | Release the mouse or hold and release `F` |
+| Cancel aim | Drag back to the launcher, or to the starting point in *Slingshot*, then release | Same gesture or `X` |
 | Power shot | Release while the charge dial is gold | Hold 0.55–0.95 seconds, then release |
 | Stream fire | Keep holding while balls return | Same |
 | Recall | Tap ↶ (bottom left, or right with Left-handed controls) | `R` |
@@ -284,6 +286,14 @@ All artwork remains procedural, with no downloaded assets or new dependencies.
 
 ### Resonance combat
 
+- **Reading the guide.** Rings mark rebounds. An orange cross warns of a frontal shield or
+  a Trickshot crystal that needs a bank first. The weak-point marker accounts for rotation
+  and cooldown during flight. The guide assumes enemies stay in place, so moving targets
+  and hits from other balls can change the result.
+- **Power banks.** Release on gold and bounce off a wall before the ball's first enemy
+  contact. The first main ball to do this in each volley earns eight base Surge points.
+  If a Shielder would block it, the hit breaks the shield and deals damage immediately.
+  Shards and clones cannot earn the bonus. The results screen counts successful volleys.
 - **Power shots:** releasing in the gold window grants +45% damage to that volley and starts each
   ball with five momentum (scaled by momentum gain). Quick shots still fire immediately.
   A chime and short haptic cue mark the gold window. Arcade uses ordinary shots without this cue.
