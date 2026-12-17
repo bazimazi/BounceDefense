@@ -25,6 +25,7 @@ import { arc, contactShadow, drawBumper, drawPortal, drawRail, drawTurret } from
 import { PostFx } from './post';
 import { QualityGovernor, type GraphicsMode } from './quality';
 import { clearArcadeArt, drawArcadeBoard, drawBouncePips, drawRebound } from './arcade';
+import { RelayRun, RELAY_MEDALS } from '../sim/relay';
 import { REBOUND, ReboundRun } from '../sim/rebound';
 import { SiegeRun, SIEGE, TrickshotRun } from '../sim/arcade';
 import { CHAPTER_MAP, STAGES, starsFor } from '../data/trickshot';
@@ -2364,7 +2365,8 @@ export class Renderer {
   private drawAim(w: World): void {
     if ((!w.aim.active && !w.aim.preview) || w.aim.cancelAt || w.state !== 'playing' || !w.canAimShot()) return;
     const ctx = this.ctx;
-    const res = traceAim(w, 520 + this.opts.previewBounces * 260, this.opts.previewBounces, this.trace, this.banks);
+    const limit = w.arcade instanceof RelayRun && w.arcade.armed ? 0 : this.opts.previewBounces;
+    const res = traceAim(w, 520 + limit * 260, limit, this.trace, this.banks);
     const pts = this.trace;
     const powered = w.isPowerWindow();
     const color = powered ? '#ffe3a3' : '#d9faff';
@@ -2439,6 +2441,11 @@ export class Renderer {
         ctx.fillStyle = '#d5fff1'; ctx.fillRect(-4, -4, 8, 8);
         ctx.restore();
       }
+    }
+    if (res.mine) {
+      arc(ctx, res.mine.x, res.mine.y, res.mine.r + 9);
+      ctx.strokeStyle = '#ff607f'; ctx.lineWidth = 2; ctx.stroke();
+      arc(ctx, res.ex, res.ey, 5); ctx.fillStyle = '#ff8097'; ctx.fill();
     }
     const target = res.enemy ?? res.target;
     if (target) {
@@ -2789,7 +2796,28 @@ export class Renderer {
       ctx.textAlign = align; ctx.fillStyle = color; ctx.font = `800 ${smallText(size)}px ${FONT}`;
       ctx.fillText(text, x, y, 150);
     };
-    if (a instanceof TrickshotRun) {
+    if (a instanceof RelayRun) {
+      label(t(w.cfg.relayDay ? 'relay.name' : 'relay.remix'), 16, 19, 'left', '#ffda82', 16);
+      label(t('relay.board', { n: a.board }), 16, 45, 'left', '#dfecff', 14);
+      label(formatNum(a.score), W / 2, 25, 'center', '#ffffff', 27);
+      label(t('arcade.hud.score'), W / 2, 52, 'center', '#b2c7d7', 11);
+      label(a.armed ? '×' + formatNum(2) + '  +' + formatNum(a.shot) : '+' + formatNum(a.shot), right, 22, 'right', a.armed ? '#ffda82' : '#69ffdf', 19);
+      label(t('relay.chain', { n: a.chain }), right, 47, 'right', '#dfecff', 12);
+      if (w.cfg.relayDay) {
+        const span = (right - 16) / RELAY_MEDALS[2];
+        ctx.fillStyle = '#27364b'; ctx.fillRect(16, 74, right - 16, 4);
+        ctx.fillStyle = '#ffd166'; ctx.fillRect(16, 74, Math.min(a.score * span, right - 16), 4);
+        for (const at of RELAY_MEDALS) {
+          const x = 16 + at * span;
+          star(ctx, x, 76, 8, a.score >= at ? '#ffda82' : '#7c94ad');
+          const text = formatNum(at);
+          ctx.font = `800 ${smallText(10)}px ${FONT}`;
+          const width = ctx.measureText(text).width + 8;
+          ctx.fillStyle = '#0b1523'; ctx.fillRect(x - 9 - width, 68, width, 16);
+          label(text, x - 13, 76, 'right', a.score >= at ? '#ffda82' : '#e4efff', 10);
+        }
+      }
+    } else if (a instanceof TrickshotRun) {
       const st = a.stage;
       const chapter = CHAPTER_MAP[st.chapter];
       const n = STAGES.filter((s) => s.chapter === st.chapter).indexOf(st) + 1;
@@ -2862,7 +2890,7 @@ export class Renderer {
     // Prompt by the launcher while waiting for the shot.
     if (a.canFire() && !w.aim.active && !w.aim.preview && w.endTimer < 0) {
       ctx.globalAlpha = .55 + .35 * Math.sin(this.time * 3);
-      label(a instanceof ReboundRun ? t('arcade.hud.launch') : t('arcade.hud.aim'), LAUNCHER_X, LAUNCHER_Y + 38, 'center', '#cfe3ff', 10);
+      label(a instanceof ReboundRun ? t('arcade.hud.launch') : t('arcade.hud.aim'), LAUNCHER_X, LAUNCHER_Y + (a instanceof RelayRun ? 64 : 38), 'center', '#cfe3ff', 10);
       ctx.globalAlpha = 1;
     }
   }

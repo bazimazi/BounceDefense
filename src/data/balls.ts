@@ -275,6 +275,8 @@ export const TRAILS = [
   { id: 'trickster', name: 'Trickster', colors: ['#e9fffb', '#22d3c5'] },
   { id: 'kaleido', name: 'Kaleidoscope', colors: ['#fff0fa', '#7a5cff'] },
   { id: 'rampart', name: 'Rampart', colors: ['#fff6e0', '#e07a1f'] },
+  { id: 'stardust', name: 'Stardust', colors: ['#ffe7ab', '#36dacc'] },
+  { id: 'eclipse', name: 'Eclipse', colors: ['#ffa873', '#5314a8'] },
   { id: 'ricochet', name: 'Ricochet', colors: ['#f2fffd', '#3fd9ff'] },
   { id: 'solar_wind', name: 'Solar Wind', colors: ['#fff79c', '#ff4867'] },
   { id: 'ion_wake', name: 'Ion Wake', colors: ['#9afff1', '#394aff'] },

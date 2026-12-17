@@ -117,6 +117,7 @@ export interface Profile {
   rifts: number;
   /** Arcade records: Trickshot stars and the Siege record. */
   arcade: ArcadeRecord;
+  relay: { day: string; best: number; record: number; medals: number; practice: number; ghost: import('../sim/relay').RelayGhost[] };
   /** Each expedition and difficulty has an independent checkpoint. */
   expeditions: Record<string, ExpeditionRecord>;
   lastExpedition: string;

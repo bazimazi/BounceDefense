@@ -3,6 +3,7 @@ import { Rng } from '../core/rng';
 import { BOMB_RADIUS, CHAPTER_MAP, CRYSTAL_HP, CRYSTAL_RADIUS, STAGES, TRICK_FLIGHT, starsFor, type CrystalKind, type StageDef } from '../data/trickshot';
 import { DEFENSE_Y, FIELD_TOP, LAUNCHER_X, LAUNCHER_Y, W, type Ball, type Segment } from './types';
 import type { RunConfig, World } from './world';
+import { RelayRun, type RelayGhost } from './relay';
 import { ReboundRun } from './rebound';
 
 /**
@@ -10,7 +11,7 @@ import { ReboundRun } from './rebound';
  * no hull to defend. Trickshot is a puzzle (a fixed board of crystals, a few single-ball shots);
  * Siege is turn-based (fire a volley, then the wall of numbered blocks steps down a row).
  */
-export type ArcadeKind = 'trickshot' | 'siege' | 'rebound';
+export type ArcadeKind = 'trickshot' | 'siege' | 'rebound' | 'relay';
 
 export type TargetKind = CrystalKind | 'block' | 'bombBlock' | 'orb' | 'coin' | 'laserH' | 'laserV';
 
@@ -51,6 +52,10 @@ export interface ArcadeResult {
   stars?: number;
   /** Rebound wave reached and score. */
   wave?: number;
+  relayDay?: string;
+  splits?: number[];
+  routes?: RelayGhost[];
+  boostedBoard?: number;
   score?: number;
   /** Siege turns survived, blocks broken, balls owned at the end and coins picked up. */
   turns?: number;
@@ -489,17 +494,19 @@ function hslHex(h: number, s: number, l: number): string {
 }
 
 export function createArcade(w: World, kind: ArcadeKind, stage?: string): Arcade {
+  if (kind === 'relay') return new RelayRun(w);
   if (kind === 'rebound') return new ReboundRun(w);
   if (kind === 'trickshot') return new TrickshotRun(w, STAGES.find((s) => s.id === stage) ?? STAGES[0]);
   return new SiegeRun(w);
 }
 
 /** The run configuration of an arcade mode: a bare Striker (no parts, Workshop, talents or research), so every board plays the same for everyone. */
-export function arcadeRunConfig(kind: ArcadeKind, seed: number, opts: { stage?: string; trail?: string } = {}): RunConfig {
+export function arcadeRunConfig(kind: ArcadeKind, seed: number, opts: { stage?: string; trail?: string; relayDay?: string } = {}): RunConfig {
   const stage = STAGES.find((s) => s.id === opts.stage) ?? STAGES[0];
   return {
     seed, arena: kind === 'trickshot' ? CHAPTER_MAP[stage.chapter]?.arena ?? 'proving' : kind === 'rebound' ? 'spire' : 'citadel', difficulty: 0, core: 'striker',
     parts: [], pacts: [], workshop: {}, pool: [], flags: [], trail: opts.trail ?? 'classic', known: {}, mode: kind,
+    ...(kind === 'relay' ? { relayDay: opts.relayDay } : {}),
     ...(kind === 'trickshot' ? { stage: stage.id } : {}),
   };
 }

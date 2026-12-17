@@ -39,6 +39,7 @@ npm run test:stability         # context recovery, denied services and 24 crowde
 npm run test:ui:back           # Back/forward across tabs, sheets, dialogs, paused runs and reload (ENGINE selects browser)
 npm run test:ui:motion         # tab/segment transitions, sheets, purchase feedback and the draft deal
 npm run test:ui:aim            # board-wide mouse/touch aiming, HUD layers and pointer capture
+npm run test:ui:relay          # daily boards, input, restart, ghosts, persistence, Shuffle and Persian results
 npm run test:ui:arcade         # Arcade: Trickshot cleared at par by real drags, Next/Restart/abandon, Siege volleys, Back, Persian
 npm run test:ui:i18n           # Persian: device detection, language picker, every screen, RTL paging, run flow
 UI_LANG=fa npm run test:ui:layout # the full layout audit in Persian (right-to-left)
@@ -378,9 +379,9 @@ Elemental power raises every status and arc.
 
 ### Arcade
 
-The **Arcade** button beside Daily opens three modes with rules of their own. Every arcade board plays the
+The **Arcade** button beside Daily opens four modes with rules of their own. Every arcade board plays the
 same for everyone: a bare Striker Core with no parts, Workshop, talents or research, and no upgrades.
-Arcade runs pay their own rewards (no Mastery, contracts or achievements) and show their own results.
+Arcade runs have separate rewards, badges and results. They do not advance Mastery or contracts.
 
 - **Trickshot** is a puzzle mode: 24 stages in three chapters (First Light, Rift Geometry, The Spire), each a
   fixed board of crystals, walls and arena devices cleared with a few single-ball shots. Each shot has a
@@ -405,6 +406,16 @@ Arcade runs pay their own rewards (no Mastery, contracts or achievements) and sh
   a wide paddle, a fire ball that burns through bricks, a slower ball, an extra life. A lost ball costs one of
   three lives once none is left; a brick reaching the paddle, or the last life, ends the run. Score and waves
   pay coins; waves 3/6/10/15 pay coins, Research and the Ricochet trail.
+- **Star Relay** gives everyone the same five boards each UTC day. Each board lasts one shot.
+  Collect stars and blue shields for 100 points each and suns for 300. Each pickup adds 50 to
+  the next. A shield absorbs one mine. A fourth bounce or an unguarded mine ends the shot.
+  Tap Boost or press R before firing to double one shot per run. The guide gets shorter and
+  an unguarded mine costs that shot's points. Toggle Boost again before firing to cancel.
+  Retry to race the ghost of your best daily run. Tap Ghost to hide or show its route and check
+  the previous score for that board. Shuffle starts five practice boards with a separate record.
+  Daily scores of 1,500, 3,500 and 6,000 each award one medal and 100 coins once per day.
+  Medals accumulate across days. At 3 and 15 medals you earn Research. The Stardust and Eclipse
+  trails unlock at 6 and 30 medals. Missing a day costs nothing.
 - Three Arcade badges (Sharpshooter, Siege Breaker, Rebound Ace) count toward Goals like every other badge.
 
 ### Field mechanics

@@ -35,6 +35,7 @@
     "test:android:back": "node scripts/back-android.mjs",
     "test:ui:motion": "node scripts/motion-check.mjs",
     "test:ui:aim": "node scripts/aim-check.mjs",
+    "test:ui:relay": "node --import tsx scripts/relay-check.mjs",
     "test:ui:arcade": "node --import tsx scripts/arcade-check.mjs",
     "test:ui:expeditions": "node scripts/expedition-check.mjs",
     "test:ui:i18n": "node --import tsx scripts/i18n-check.mjs",

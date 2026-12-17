@@ -63,6 +63,7 @@ export function defaultProfile(): Profile {
     rifts: 0,
     expeditions: {},
     lastExpedition: '',
+    relay: { day: '', best: 0, record: 0, medals: 0, practice: 0, ghost: [] },
     arcade: { stars: {}, siegeBest: 0, reboundBest: 0, reboundScore: 0, milestones: [], perfect: [], runs: 0 },
   };
 }
@@ -160,6 +161,15 @@ export function migrate(raw: unknown): Profile {
     const stars = whole(n, 0);
     if (STAGE_MAP[id] && stars > 0) trick[id] = Math.min(3, stars);
   }
+  p.relay.day = typeof p.relay.day === 'string' && /^\d{4}-\d{1,2}-\d{1,2}$/.test(p.relay.day) ? p.relay.day : '';
+  p.relay.best = p.relay.day ? whole(p.relay.best, 0) : 0;
+  p.relay.medals = whole(p.relay.medals, 0);
+  p.relay.practice = whole(p.relay.practice, 0);
+  p.relay.record = Math.max(p.relay.best, whole(p.relay.record, 0));
+  if (!p.relay.best || p.relay.ghost.length !== 5 || !p.relay.ghost.every(g =>
+    g && Number.isSafeInteger(g.score) && g.score >= 0 && Array.isArray(g.path) &&
+    g.path.length >= 4 && g.path.length <= 10 && g.path.length % 2 === 0 &&
+    g.path.every((v, i) => Number.isFinite(v) && v >= 0 && v <= (i % 2 ? 960 : 540)))) p.relay.ghost = [];
   p.arcade.stars = trick;
   p.arcade.siegeBest = whole(p.arcade.siegeBest, 0);
   p.arcade.reboundBest = whole(p.arcade.reboundBest, 0);

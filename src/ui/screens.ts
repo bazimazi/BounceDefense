@@ -29,6 +29,8 @@ import { talentPointsUsable } from '../meta/talents';
 import { ARCADE_MILESTONES, arcadeUnlocked, milestoneProgress, milestoneText, nextStage, stageAfter, stageOpen, totalStars, type ArcadeReport } from '../meta/arcade';
 import { CHAPTERS, CHAPTER_MAP, MAX_STARS, STAGES, STAGE_MAP } from '../data/trickshot';
 import { SiegeRun, TrickshotRun, type ArcadeKind, type ArcadeResult } from '../sim/arcade';
+import { dailyKey } from '../core/rng';
+import { RelayRun, RELAY_MEDALS } from '../sim/relay';
 import { ReboundRun } from '../sim/rebound';
 import type { DiscoveryCat, RunSetup, RunSummary } from '../meta/types';
 
@@ -118,6 +120,7 @@ export class UI {
   private hudEl: HTMLElement | null = null;
   private surgeBtn: HTMLButtonElement | null = null;
   private recallBtn: HTMLButtonElement | null = null;
+  private updateRelayHud?: () => void;
   private compactTelemetry: HTMLElement | null = null;
   private meterBtn: HTMLButtonElement | null = null;
   private readonly liveMeter = new LiveDamageMeter();
@@ -1582,6 +1585,7 @@ export class UI {
     const recall = h('button', { class: 'recall', 'aria-label': t('hud.recall'), title: t('hud.recallTitle', { n: fmtSeconds(this.game.world?.build.stats.recallCooldown ?? 10) }), onclick: () => this.game.world?.activateRecall() },
       h('span', { class: 'recall-icon', 'aria-hidden': 'true' }, icon('recall')), h('span', { class: 'recall-label' }, t('hud.recallLabel')), h('small', {}, t('hud.ready'))) as HTMLButtonElement;
     this.surgeBtn = surge;
+    this.updateRelayHud = undefined;
     this.recallBtn = recall;
     const telemetry = h('div', { class: 'compact-telemetry' },
       h('div', { class: 'compact-main' },
@@ -1609,7 +1613,29 @@ export class UI {
       this.liveMeter.el.hidden = true;
       // Rebound has no Recall either: calling the ball home would throw it away.
       if (this.game.world.arcade.kind === 'rebound') this.recallBtn = null;
-      this.hudEl = h('div', { class: 'game-hud arcade-hud' }, pause, this.recallBtn);
+      const relay = this.game.world.arcade;
+      if (relay instanceof RelayRun) {
+        this.recallBtn = null;
+        const boost = h('button', { class: 'recall relay-boost', title: t('relay.risk'), 'aria-label': t('relay.risk'),
+          'aria-pressed': 'false', onclick: () => { this.click(); relay.toggleBoost(); } },
+          h('b', {}, '×' + formatNum(2)), h('span', {}, t('relay.boost'))) as HTMLButtonElement;
+        const ghost = relay.ghost.length ? h('button', { class: 'recall relay-ghost', 'aria-pressed': 'true',
+          onclick: () => { this.click(); relay.ghostVisible = !relay.ghostVisible; } },
+          h('b', {}, t('relay.ghost')), h('span')) : null;
+        this.updateRelayHud = () => {
+          const disabled = !relay.canFire() || !!relay.boostedBoard;
+          if (boost.disabled !== disabled) boost.disabled = disabled;
+          if (boost.getAttribute('aria-pressed') !== String(relay.armed)) boost.setAttribute('aria-pressed', String(relay.armed));
+          if (!ghost) return;
+          if (ghost.getAttribute('aria-pressed') !== String(relay.ghostVisible)) ghost.setAttribute('aria-pressed', String(relay.ghostVisible));
+          if (ghost.dataset.board !== String(relay.board)) {
+            ghost.dataset.board = String(relay.board);
+            ghost.lastElementChild!.textContent = formatNum(relay.ghost[relay.board - 1].score);
+          }
+        };
+        this.updateRelayHud();
+        this.hudEl = h('div', { class: 'game-hud arcade-hud' }, pause, boost, ghost);
+      } else this.hudEl = h('div', { class: 'game-hud arcade-hud' }, pause, this.recallBtn);
     } else this.hudEl = h('div', { class: 'game-hud' }, this.liveMeter.el, pause, this.meterBtn, surge, recall, telemetry);
     this.root.append(this.hudEl);
     enter(this.hudEl, 'hud', 0);
@@ -1617,6 +1643,7 @@ export class UI {
   }
 
   hideHud(): void {
+    this.updateRelayHud = undefined;
     retire(this.hudEl, 'hud', 0);
     cancelWithin(this.hudEl);
     this.hudEl?.remove();
@@ -1640,6 +1667,7 @@ export class UI {
   }
 
   updateHud(w: World): void {
+    this.updateRelayHud?.();
     if (w.arcade && this.recallBtn) this.updateRecall(w);
     if (!this.surgeBtn) return;
     if (this.p.settings.damageMeter) this.liveMeter.update(w);
@@ -1943,7 +1971,7 @@ export class UI {
   private arcadePause(w: World): void {
     const a = w.arcade!;
     const guide = (title: string, text: string) => h('div', { class: 'combat-guide' }, h('b', {}, title), h('p', {}, text));
-    const line = a instanceof TrickshotRun
+    const line = a instanceof RelayRun ? t('relay.board', { n: a.board }) : a instanceof TrickshotRun
       ? t('arcade.pause.stage', { name: a.stage.name, n: Math.min(a.stage.shots, a.shotsUsed + 1), max: a.stage.shots })
       : a instanceof SiegeRun ? t('arcade.pause.siege', { n: Math.max(1, a.turn - 1), balls: a.balls })
         : a instanceof ReboundRun ? t('arcade.pause.rebound', { n: a.wave, lives: a.lives }) : '';
@@ -1963,6 +1991,7 @@ export class UI {
           h('b', {}, a.stage.name), h('p', {}, a.stage.tip),
           h('small', {}, t('arcade.stageInfo', { shots: a.stage.shots, bounces: a.stage.bounces, par: a.stage.par }))) : null,
         a.kind === 'trickshot' ? guide(t('arcade.manual.crystals'), t('arcade.manual.crystalsDesc'))
+          : a.kind === 'relay' ? guide(t('relay.name'), [t('relay.rules'), t('relay.guard'), t('relay.risk')].join(' '))
           : a.kind === 'rebound' ? guide(t('arcade.manual.rebound'), t('arcade.manual.reboundDesc'))
             : guide(t('arcade.manual.siege'), t('arcade.manual.siegeDesc'))),
       h('div', { class: 'col overlay-actions' },
@@ -1976,26 +2005,40 @@ export class UI {
   }
 
   // ------------------------------------------------------------------ arcade
-  /** The Arcade: Trickshot's stage map (chapters of stage tiles with their stars) or the Siege record, with Play pinned below. */
+  /** Arcade selection, records and rewards, with launch controls pinned below. */
   arcadeSheet(mode?: ArcadeKind): void {
     if (mode) this.arcadeMode = mode;
     const p = this.p;
     if (!this.arcadeStage || !STAGE_MAP[this.arcadeStage] || !stageOpen(p, this.arcadeStage)) this.arcadeStage = nextStage(p);
     const title = t('arcade.title');
     const build = () => this.arcadeBody();
-    const footer = () => [this.arcadePlayButton()];
+    const footer = () => this.arcadeMode === 'relay'
+      ? [h('div', { class: 'relay-actions' }, this.shuffleButton(), this.arcadePlayButton())]
+      : [this.arcadePlayButton()];
     this.arcadeRender = () => this.openSheetInPlace('arcade', title, build, footer);
     this.openSheet('arcade', title, build, 'arcade-sheet', footer);
   }
 
   private arcadeRender: (() => void) | null = null;
 
+  private shuffleButton(): HTMLButtonElement {
+    return h('button', { class: 'relay-shuffle', title: t('relay.practiceTip'), onclick: () => {
+      this.click(); this.game.shuffleRelay();
+    } }, icon('restart'), t('relay.remix')) as HTMLButtonElement;
+  }
+
+  private medalTrack(score: number): HTMLElement {
+    return h('div', { class: 'relay-medals', 'aria-label': t('relay.earned') },
+      RELAY_MEDALS.map(at => h('div', { class: score >= at ? 'won' : '' },
+        icon(score >= at ? 'check' : 'trophy'), h('b', { class: 'num' }, formatNum(at)))));
+  }
+
   private arcadePlayButton(): HTMLButtonElement {
     const stage = this.arcadeMode === 'trickshot' ? STAGE_MAP[this.arcadeStage ?? ''] : undefined;
     return h('button', {
       class: 'primary big launch-button play-btn arcade-play',
       onclick: () => { this.click(); this.game.startArcade(this.arcadeMode, stage?.id); },
-    }, icon('play'), h('strong', {}, t('arcade.play')),
+    }, icon('play'), h('strong', {}, t(this.arcadeMode === 'relay' ? 'relay.daily' : 'arcade.play')),
     stage ? h('small', { class: 'arcade-play-sub' }, t('arcade.result.stageLine', { chapter: stage.chapter, n: STAGES.filter(s => s.chapter === stage.chapter).indexOf(stage) + 1 })) : null) as HTMLButtonElement;
   }
 
@@ -2004,7 +2047,11 @@ export class UI {
     const update = () => this.arcadeRender?.();
     const option = (mode: ArcadeKind, glyph: IconName, title: string, desc: string, stat: string) => h('button', {
       role: 'radio', 'aria-checked': String(this.arcadeMode === mode), class: `mode-option arcade-mode ${this.arcadeMode === mode ? 'on' : ''}`, 'data-motion-key': `arcade:${mode}`,
-      onclick: () => { if (this.arcadeMode === mode) return; this.arcadeMode = mode; this.click(); update(); },
+      onclick: () => {
+        if (this.arcadeMode === mode) return;
+        this.arcadeMode = mode; this.click(); update();
+        if (mode === 'relay') this.overlay?.querySelector('.relay-card')?.scrollIntoView({ block: 'nearest' });
+      },
     }, h('span', { class: 'arcade-mode-icon' }, icon(glyph)), h('b', {}, title), h('small', {}, desc), h('span', { class: 'arcade-mode-stat' }, stat));
     const stars = totalStars(p);
     const milestones = (mode: ArcadeKind) => {
@@ -2012,7 +2059,7 @@ export class UI {
       return h('div', { class: 'arcade-milestones' }, ARCADE_MILESTONES.filter(m => m.mode === mode).map(m => {
         const done = p.arcade.milestones.includes(m.id) || have >= m.at;
         return h('div', { class: `arcade-milestone ${done ? 'done' : ''}` },
-          h('span', { class: 'arcade-milestone-icon' }, icon(done ? 'check' : mode === 'trickshot' ? 'star' : mode === 'rebound' ? 'paddle' : 'siege')),
+          h('span', { class: 'arcade-milestone-icon' }, icon(done ? 'check' : mode === 'trickshot' || mode === 'relay' ? 'star' : mode === 'rebound' ? 'paddle' : 'siege')),
           h('span', { class: 'arcade-milestone-copy' }, h('b', {}, milestoneText(m)), h('small', {}, describeUnlock(m.reward))),
           h('span', { class: 'arcade-milestone-progress num' }, `${formatNum(Math.min(have, m.at))}/${formatNum(m.at)}`));
       }));
@@ -2022,8 +2069,22 @@ export class UI {
       h('div', { class: 'mode-options arcade-modes', role: 'radiogroup', 'aria-label': t('arcade.title') },
         option('trickshot', 'crystal', t('arcade.trickshot'), t('arcade.trickshotDesc'), t('arcade.stars', { n: stars, max: MAX_STARS })),
         option('siege', 'siege', t('arcade.siege'), t('arcade.siegeDesc'), p.arcade.siegeBest ? t('arcade.siegeBest', { n: p.arcade.siegeBest }) : t('arcade.siegeNoBest')),
-        option('rebound', 'paddle', t('arcade.rebound'), t('arcade.reboundDesc'), p.arcade.reboundBest ? t('arcade.reboundBest', { n: p.arcade.reboundBest }) : t('arcade.reboundNoBest'))),
+        option('rebound', 'paddle', t('arcade.rebound'), t('arcade.reboundDesc'), p.arcade.reboundBest ? t('arcade.reboundBest', { n: p.arcade.reboundBest }) : t('arcade.reboundNoBest')),
+        option('relay', 'star', t('relay.name'), t('relay.desc'), p.relay.day === dailyKey() ? t('relay.today') + ' · ' + formatNum(p.relay.best) : t('relay.daily'))),
     ];
+    if (this.arcadeMode === 'relay') {
+      body.push(h('div', { class: 'arcade-siege-card relay-card' },
+        h('b', {}, t('relay.daily')),
+        this.medalTrack(p.relay.day === dailyKey() ? p.relay.best : 0),
+        h('p', {}, t('relay.payout')),
+        h('p', {}, t('relay.rules'), ' ', t('relay.guard')),
+        h('p', {}, t('relay.risk')),
+        h('small', {}, t('relay.record'), ' · ', formatNum(p.relay.record)),
+        h('p', {}, t('relay.practiceTip')),
+        h('small', {}, t('relay.practice'), ' · ', formatNum(p.relay.practice))),
+        sectionTitle(t('arcade.milestones'), h('span', { class: 'num' }, t('relay.medals', { n: p.relay.medals }))), milestones('relay'));
+      return body;
+    }
     if (this.arcadeMode === 'rebound') {
       body.push(
         h('div', { class: 'arcade-siege-card arcade-rebound-card' },
@@ -2077,10 +2138,12 @@ export class UI {
     const trick = r.mode === 'trickshot';
     const rebound = r.mode === 'rebound';
     const stage = trick && r.stage ? STAGE_MAP[r.stage] : undefined;
-    const win = trick ? r.cleared : false;
-    const outcome = !trick ? 'siege' : win ? 'win' : abandoned ? 'ended' : 'lose';
-    const title = trick ? (r.cleared ? t('arcade.result.clear') : abandoned ? t('arcade.result.ended') : t('arcade.result.failed')) : rebound ? t('arcade.result.rebound') : t('arcade.result.siege');
-    const sub = stage ? `${stage.name} · ${t('arcade.result.stageLine', { chapter: stage.chapter, n: STAGES.filter(s => s.chapter === stage.chapter).indexOf(stage) + 1 })}`
+    const relay = r.mode === 'relay';
+    const practice = relay && !r.relayDay;
+    const win = (trick || relay) && r.cleared;
+    const outcome = !trick && !relay ? 'siege' : win ? 'win' : abandoned ? 'ended' : 'lose';
+    const title = relay ? t('relay.name') : trick ? (r.cleared ? t('arcade.result.clear') : abandoned ? t('arcade.result.ended') : t('arcade.result.failed')) : rebound ? t('arcade.result.rebound') : t('arcade.result.siege');
+    const sub = relay ? t(!r.cleared ? 'arcade.result.ended' : practice ? 'relay.remix' : 'relay.daily') : stage ? `${stage.name} · ${t('arcade.result.stageLine', { chapter: stage.chapter, n: STAGES.filter(s => s.chapter === stage.chapter).indexOf(stage) + 1 })}`
       : rebound ? t('arcade.result.reboundLine', { time: formatTime(r.time) }) : t('arcade.result.siegeLine', { time: formatTime(r.time) });
     const reward = (currency: 'coins' | 'research', n: number) => h('div', { class: `reward-tile ${currency}` },
       icon(currency === 'coins' ? 'coin' : 'flask'), h('b', { 'data-count': String(n) }, `+${formatNum(n)}`), h('span', {}, t(`common.${currency}`)));
@@ -2093,16 +2156,26 @@ export class UI {
     ];
     const screen = h('div', { class: `screen solid results arcade-results ${outcome}` },
       h('div', { class: 'results-head' },
-        h('div', { class: 'results-emblem', 'aria-hidden': 'true' }, icon(trick ? (r.cleared ? 'crystal' : abandoned ? 'flag' : 'skull') : rebound ? 'paddle' : 'siege')),
+        h('div', { class: 'results-emblem', 'aria-hidden': 'true' }, icon(relay ? 'star' : trick ? (r.cleared ? 'crystal' : abandoned ? 'flag' : 'skull') : rebound ? 'paddle' : 'siege')),
         h('div', { class: `result-title ${win ? 'win' : abandoned ? 'ended' : 'lose'}` }, title),
         h('div', { class: 'results-sub' }, sub)),
       h('div', { class: 'scroll results-body' },
         trick ? h('div', { class: 'result-stars', role: 'img', 'aria-label': `${r.stars ?? 0}/3` }, [0, 1, 2].map(k => h('span', { class: `result-star ${k < (r.stars ?? 0) ? 'got' : ''}`, style: `--k:${k}` }, icon('star')))) : null,
-        !trick ? h('div', { class: 'siege-score' }, h('b', { class: 'num' }, formatNum(rebound ? r.score ?? 0 : r.turns ?? 0)), h('span', {}, rebound ? t('arcade.result.score') : t('arcade.result.turns'))) : null,
+        !trick ? h('div', { class: 'siege-score' }, h('b', { class: 'num' }, formatNum(rebound || relay ? r.score ?? 0 : r.turns ?? 0)), h('span', {}, rebound || relay ? t('arcade.result.score') : t('arcade.result.turns'))) : null,
+        relay && !practice && r.cleared ? this.medalTrack(this.p.relay.best) : null,
+        relay ? h('div', { class: 'relay-splits' }, (r.splits ?? []).map((score, i) =>
+          h('div', {}, h('small', {}, t('relay.board', { n: i + 1 })), h('b', {}, formatNum(score)), r.boostedBoard === i + 1 ? h('small', {}, '×' + formatNum(2)) : null))) : null,
         report.coins || report.research ? h('div', { class: 'reward-row reveal' }, report.coins ? reward('coins', report.coins) : null, report.research ? reward('research', report.research) : null) : null,
         lines.length ? h('div', { class: 'unlock-list reveal' }, lines.map(([glyph, text]) => h('div', { class: 'unlock-card' }, h('span', { class: 'unlock-icon' }, icon(glyph)), h('span', {}, text)))) : null,
-        h('div', { class: 'stat-grid reveal' },
-          ...(trick ? [
+        h('div', { class: practice ? 'stat-grid reveal relay-practice-stats' : 'stat-grid reveal' },
+          ...(practice ? [
+            statTile(t('relay.practice'), formatNum(this.p.relay.practice)),
+            statTile(t('arcade.result.time'), formatTime(r.time)),
+          ] : relay ? [
+            statTile(t('relay.today'), formatNum(this.p.relay.day === r.relayDay ? this.p.relay.best : 0)),
+            statTile(t('relay.record'), formatNum(this.p.relay.record)),
+            statTile(t('arcade.result.time'), formatTime(r.time)),
+          ] : trick ? [
             statTile(t('arcade.result.shots'), r.shots ?? 0),
             statTile(t('arcade.result.par'), stage?.par ?? 0),
             statTile(t('arcade.result.time'), formatTime(r.time)),
@@ -2115,7 +2188,11 @@ export class UI {
             statTile(t('arcade.result.blocks'), formatNum(r.blocks ?? 0)),
             statTile(t('arcade.result.balls'), formatNum(r.balls ?? 0)),
           ])),
-        trick ? null : h('p', { class: 'difficulty-info' }, icon('trophy'), rebound ? t('arcade.reboundBest', { n: this.p.arcade.reboundBest }) : t('arcade.siegeBest', { n: this.p.arcade.siegeBest }))),
+        relay && !practice ? h('div', { class: 'relay-recap' },
+          h('b', {}, t('relay.medals', { n: this.p.relay.medals })),
+          this.p.relay.ghost.length && r.relayDay === this.p.relay.day ? h('p', {}, t('relay.ghostTip')) : null) : null,
+        relay ? this.shuffleButton() : null,
+        trick || relay ? null : h('p', { class: 'difficulty-info' }, icon('trophy'), rebound ? t('arcade.reboundBest', { n: this.p.arcade.reboundBest }) : t('arcade.siegeBest', { n: this.p.arcade.siegeBest }))),
       h('div', { class: 'results-actions' },
         h('button', { class: 'home-btn', onclick: () => { this.click(); this.home(); this.arcadeSheet(r.mode); } }, icon('arcade'), t('arcade.title')),
         h('button', { class: 'primary big', onclick: () => { this.click(); this.game.replay(); } }, icon(next ? 'play' : 'restart'),

@@ -1,7 +1,7 @@
 import { AudioEngine } from './audio/audio';
 import { analytics } from './core/analytics';
 import { clamp } from './core/math';
-import { dailyKey, Rng } from './core/rng';
+import { dailyKey, hashString, Rng } from './core/rng';
 import { createDebugPanel } from './debug/debug';
 import { applyRun, researchFlags, runConfig } from './meta/progress';
 import { hasSave, loadProfile, safeLocalStorage, saveProfile } from './meta/profile';
@@ -14,7 +14,8 @@ import type { Offer } from './sim/offers';
 import { DEFENSE_Y, LAUNCHER_X, LAUNCHER_Y, SIM_DT } from './sim/types';
 import { World, isArcadeMode, type RunMode } from './sim/world';
 import { RIFTS } from './data/rifts';
-import { arcadeRunConfig } from './sim/arcade';
+import { RelayRun } from './sim/relay';
+import { arcadeRunConfig, type ArcadeKind } from './sim/arcade';
 import { CHAPTER_MAP, STAGE_MAP } from './data/trickshot';
 import { applyArcade, stageAfter } from './meta/arcade';
 import { UI } from './ui/screens';
@@ -36,6 +37,7 @@ export interface RunOptions {
   rift?: number;
   /** Trickshot stage id. */
   stage?: string;
+  relayDay?: string;
 }
 
 /** Owns the app lifecycle: menus, runs, input, the frame loop, saving. */
@@ -281,9 +283,12 @@ export class Game {
     const seed = opts.seed ?? (Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0;
     const l = this.profile.loadout;
     const cfg = isArcadeMode(opts.mode) && this.profile.tutorialDone
-      ? arcadeRunConfig(opts.mode, seed, { stage: opts.stage, trail: this.profile.cosmetics.includes(l.trail) ? l.trail : 'classic' })
+      ? arcadeRunConfig(opts.mode, seed, { stage: opts.stage, relayDay: opts.relayDay, trail: this.profile.cosmetics.includes(l.trail) ? l.trail : 'classic' })
       : runConfig(this.profile, { ...opts, seed });
     this.world = new World(cfg);
+    if (this.world.arcade instanceof RelayRun && opts.relayDay === this.profile.relay.day) {
+      this.world.arcade.ghost = this.profile.relay.ghost;
+    }
     this.demo = null;
     this.renderer.reset();
     // Research bought since the last settings change (Extended Scope, Chronometry) applies from this run on.
@@ -303,6 +308,7 @@ export class Game {
     const diffName = w.gauntlet ? i18n('home.gauntletTag', { difficulty: tier }) : w.rift ? `${w.rift.icon} ${w.rift.name}` : tier;
     const stage = cfg.stage ? STAGE_MAP[cfg.stage] : undefined;
     if (w.arcade?.kind === 'trickshot' && stage) w.banner(stage.name.toUpperCase(), CHAPTER_MAP[stage.chapter]?.color ?? '#7ef0d2', stage.tip);
+    else if (w.arcade?.kind === 'relay') w.banner(i18n(opts.relayDay ? 'relay.name' : 'relay.remix'), '#ffd166', i18n('relay.tip'));
     else if (w.arcade?.kind === 'rebound') w.banner(i18n('arcade.rebound').toUpperCase(), '#7ef0d2', i18n('arcade.reboundTip'));
     else if (w.arcade) w.banner(i18n('arcade.siege').toUpperCase(), '#ffd166', i18n('arcade.siegeDesc'));
     else if (!cfg.tutorial) w.banner(w.arena.name.toUpperCase(), w.arena.theme.accent, cfg.expedition ? i18n('exp.leg', { n: cfg.expedition.leg }) : opts.daily ? i18n('fx.dailySub', { difficulty: w.diff.name }) : diffName);
@@ -390,7 +396,7 @@ export class Game {
     this.ui.postRun(s, report, abandoned, best);
   }
 
-  /** An arcade run pays its own rewards (no Mastery, contracts or achievements) and shows its own results. */
+  /** Arcade pays separate rewards without advancing Mastery or contracts. */
   private finishArcade(w: World, abandoned: boolean): void {
     const a = w.arcade!;
     const result = a.result();
@@ -410,19 +416,27 @@ export class Game {
   }
 
   /** Pause's Restart: the attempt ends (a Siege still pays the turns it held) and the same board starts over. */
-  restartArcade(mode: 'trickshot' | 'siege' | 'rebound', stage?: string): void {
+  restartArcade(mode: ArcadeKind, stage?: string): void {
     const w = this.world;
     if (!w?.arcade) return;
     const report = applyArcade(this.profile, w.arcade.result());
     this.save();
     this.world = null;
-    this.startArcade(mode, stage);
+    if (mode === 'relay') this.replay();
+    else this.startArcade(mode, stage);
     if (report.coins > 0) this.ui.toast(i18n('arcade.restartPaid', { n: report.coins }), 'coin');
   }
 
-  /** Starts an arcade run: a Trickshot stage or a Siege. */
-  startArcade(mode: 'trickshot' | 'siege' | 'rebound', stage?: string): void {
-    this.startRun({ arena: 'proving', difficulty: 0, pacts: [], mode, stage });
+  /** Practice has its own record. Save the seed so Retry plays the same five boards. */
+  shuffleRelay(): void {
+    const seed = (Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0;
+    this.startRun({ arena: 'proving', difficulty: 0, pacts: [], mode: 'relay', seed });
+  }
+
+  /** Launch an arcade board with no upgrades. */
+  startArcade(mode: ArcadeKind, stage?: string): void {
+    const relayDay = mode === 'relay' ? dailyKey() : undefined;
+    this.startRun({ arena: 'proving', difficulty: 0, pacts: [], mode, stage, relayDay, seed: relayDay ? hashString('relay-' + relayDay) : undefined });
   }
 
   /** The stage the arcade results' Play button starts (the next one after a clear). */
@@ -571,7 +585,8 @@ export class Game {
         const r = w.arcade as unknown as { paddle: { tx: number } };
         w.arcade.pointer(r.paddle.tx + (e.code === 'ArrowLeft' || e.code === 'KeyA' ? -70 : 70), 0);
       }
-      if (e.code === 'KeyR' && w && !this.paused && !e.repeat && w.state === 'playing') w.activateRecall();
+      if (e.code === 'KeyR' && w?.arcade instanceof RelayRun && this.controlsEnabled && !e.repeat) w.arcade.toggleBoost();
+      else if (e.code === 'KeyR' && w && !this.paused && !e.repeat && w.state === 'playing') w.activateRecall();
       if (e.code === 'KeyM' && w && !this.paused && !e.repeat) this.ui.toggleDamageMeter();
       if (e.code === 'Backquote') {
         this.profile.settings.debug = !this.profile.settings.debug;

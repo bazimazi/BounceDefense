@@ -90,7 +90,7 @@ export const faContent: ContentTable = {
     void: { name: 'خلأ' }, gold: { name: 'زرین' }, prism: { name: 'منشور' },
     toxin: { name: 'زهرابه' }, magma: { name: 'ماگما' }, mirror: { name: 'آینه' }, chrono: { name: 'چرخ‌دنده' },
     comet: { name: 'دنباله‌دار' }, phoenix: { name: 'ققنوس' }, volt: { name: 'ولتاژ' }, glacier: { name: 'یخ‌کوه' }, sanguine: { name: 'خونین' }, rift: { name: 'شکاف' },
-    fathom: { name: 'ژرف‌پیما' }, starborn: { name: 'ستاره‌زاد' }, infinite: { name: 'بی‌کران' }, voidheart: { name: 'قلب خلأ' }, trickster: { name: 'شعبده‌باز' }, kaleido: { name: 'زیبانما' }, rampart: { name: 'بارو' }, ricochet: { name: 'کمانه' },
+    fathom: { name: 'ژرف‌پیما' }, starborn: { name: 'ستاره‌زاد' }, infinite: { name: 'بی‌کران' }, voidheart: { name: 'قلب خلأ' }, trickster: { name: 'شعبده‌باز' }, kaleido: { name: 'زیبانما' }, rampart: { name: 'بارو' }, stardust: { name: 'غبار ستاره' }, eclipse: { name: 'گرفت' }, ricochet: { name: 'کمانه' },
     frost: { name: 'یخبندان' }, storm: { name: 'توفان' }, nebula: { name: 'سحابی' }, sunset: { name: 'غروب' },
     abyssal: { name: 'مغاکی' }, celestial: { name: 'آسمانی' }, ascendant: { name: 'عروج‌یافته' },
     gladiator: { name: 'گلادیاتور' }, zenith: { name: 'سمت‌الرأس' }, radiant: { name: 'درخشان' }, fuse: { name: 'فتیله' },

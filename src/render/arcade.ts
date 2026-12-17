@@ -2,6 +2,7 @@ import { TAU, clamp } from '../core/math';
 import { localizeDigits } from '../i18n';
 import { blockColor, isPickup, SiegeRun, SIEGE, TrickshotRun, CRYSTAL_COLOR, type Arcade, type Target } from '../sim/arcade';
 import { DEFENSE_Y, W, type Segment } from '../sim/types';
+import { RelayRun, RELAY_COLORS } from '../sim/relay';
 import { CAPSULE_COLOR, REBOUND, ReboundRun, reboundColor, type CapsuleKind } from '../sim/rebound';
 import type { CrystalKind } from '../data/trickshot';
 import { arc, contactShadow } from './hardware';
@@ -281,8 +282,64 @@ function drawPickup(ctx: CanvasRenderingContext2D, tg: Target, time: number, lig
   }
 }
 
+function drawRelay(ctx: CanvasRenderingContext2D, a: RelayRun, time: number, light: Light): void {
+  const ref = a.reference;
+  if (ref) {
+    ctx.save(); ctx.beginPath();
+    ctx.moveTo(ref.path[0], ref.path[1]);
+    for (let k = 2; k < ref.path.length; k += 2) ctx.lineTo(ref.path[k], ref.path[k + 1]);
+    ctx.setLineDash([8, 8]); ctx.lineWidth = 2.5; ctx.strokeStyle = '#ce9affad'; ctx.stroke(); ctx.restore();
+  }
+  for (const n of a.nodes) {
+    if (n.taken) continue;
+    const { x, y, kind, r } = n;
+    const color = RELAY_COLORS[kind];
+    const pulse = .5 + .5 * Math.sin(2.8 * time + x);
+    const mine = kind === 'mine', sun = kind === 'sun';
+    light(x, y, r * 2.4, color, .25 + pulse * .15);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.lineJoin = ctx.lineCap = 'round';
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU);
+    ctx.fillStyle = '#0c1730'; ctx.fill();
+    ctx.fillStyle = color + '30'; ctx.fill(); ctx.stroke();
+    if (kind === 'shield') {
+      ctx.beginPath();
+      ctx.moveTo(0, -12); ctx.lineTo(10, -8); ctx.lineTo(9, 2);
+      ctx.quadraticCurveTo(9, 7, 0, 13); ctx.quadraticCurveTo(-9, 7, -9, 2);
+      ctx.lineTo(-10, -8); ctx.closePath();
+      ctx.fillStyle = '#568eff'; ctx.fill(); ctx.strokeStyle = '#eff5ff'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(0, 10); ctx.stroke();
+    } else if (mine) {
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        ctx.moveTo(0, 17); ctx.lineTo(0, 22); ctx.rotate(TAU / 8);
+      }
+      ctx.stroke();
+      ctx.strokeStyle = '#ffbfca'; ctx.lineWidth = 3.5;
+      ctx.beginPath(); ctx.moveTo(-6, -6); ctx.lineTo(6, 6); ctx.moveTo(-6, 6); ctx.lineTo(6, -6); ctx.stroke();
+    } else {
+      const rays = sun ? 8 : 4;
+      ctx.rotate(sun ? time * .22 : .12 * pulse);
+      ctx.beginPath();
+      for (let i = 0; i < 2 * rays; i++) {
+        const radius = i % 2 ? (sun ? 9 : 4) : r - 3 + pulse;
+        const angle = i * Math.PI / rays;
+        ctx.lineTo(radius * Math.cos(angle), radius * Math.sin(angle));
+      }
+      ctx.closePath(); ctx.fillStyle = color; ctx.fill();
+      ctx.beginPath(); ctx.arc(0, 0, sun ? 6 : 3, 0, TAU); ctx.fillStyle = '#fff'; ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
 /** Stage walls, gates and every target; drawn after the obstacles and before the balls. */
 export function drawArcadeBoard(ctx: CanvasRenderingContext2D, a: Arcade, accent: string, time: number, font: string, light: Light): void {
+  if (a instanceof RelayRun) return drawRelay(ctx, a, time, light);
   for (const s of a.walls) drawWall(ctx, s, accent);
   for (const g of a.gates) drawGate(ctx, g, time);
   const turn = a instanceof SiegeRun ? a.turn : 1;
@@ -307,11 +364,18 @@ export function drawArcadeBoard(ctx: CanvasRenderingContext2D, a: Arcade, accent
 
 /** Bounce pips orbiting a Trickshot ball: how many bounces this shot has left. */
 export function drawBouncePips(ctx: CanvasRenderingContext2D, a: Arcade, x: number, y: number, r: number, bounces: number, time: number): void {
-  if (!(a instanceof TrickshotRun)) return;
-  const left = Math.max(0, a.stage.bounces - bounces);
+  if (!(a instanceof TrickshotRun || a instanceof RelayRun)) return;
+  const budget = a instanceof RelayRun ? 3 : a.stage.bounces;
+  if (a instanceof RelayRun && a.shielded) {
+    ctx.save();
+    arc(ctx, x, y, r + 11);
+    ctx.strokeStyle = '#a6caff'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.restore();
+  }
+  const left = Math.max(0, budget - bounces);
   ctx.save();
-  for (let i = 0; i < a.stage.bounces; i++) {
-    const ang = time * 3 + (i / a.stage.bounces) * TAU;
+  for (let i = 0; i < budget; i++) {
+    const ang = time * 3 + (i / budget) * TAU;
     const px = x + Math.cos(ang) * (r + 7), py = y + Math.sin(ang) * (r + 7);
     arc(ctx, px, py, 2.2);
     ctx.fillStyle = i < left ? '#eafffa' : '#ffffff30';

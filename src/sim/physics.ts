@@ -1,6 +1,7 @@
 import { t, type UiKey } from '../i18n';
 import { angleDiff, clamp, closestOnSegment, reflect, segmentsCross, type Vec2 } from '../core/math';
 import { ballHitEnemy, sparkNearest, weakPointAt } from './combat';
+import { RelayRun, touchesNode, type RelayNode } from './relay';
 import { isPickup, TrickshotRun, type Target } from './arcade';
 import {
   FIELD_TOP, FLOOR_Y, H, LAUNCHER_X, LAUNCHER_Y, SIM_DT, TRAIL_LEN, W,
@@ -711,6 +712,7 @@ export interface AimTrace {
   ey: number;
   enemy: Enemy | null;
   target?: Target;
+  mine?: RelayNode;
   signals: number;
   banked?: boolean;
   /** First contact assuming the target stays put. Cooldowns and weak point rotation advance. */
@@ -737,6 +739,7 @@ export function traceAim(w: World, maxLen: number, maxBounces: number, out: numb
   const nodes = w.resonance.nodes;
   const reach2 = (g.r + SIGNAL_RADIUS) ** 2;
   let signals = 0;
+  let hasShield = false, defused: RelayNode | undefined;
   let flightTime = 0;
   let len = 0;
   let bounces = 0;
@@ -918,6 +921,16 @@ export function traceAim(w: World, maxLen: number, maxBounces: number, out: numb
     }
     if (w.arcade) {
       const a = w.arcade;
+      if (a instanceof RelayRun) {
+        for (const n of a.nodes) {
+          if (n.kind === 'shield' && !defused && touchesNode(n, g)) hasShield = true;
+          if (n.kind !== 'mine' || n === defused || !touchesNode(n, g)) continue;
+          // Each board has at most one shield. Remember its spent mine through later substeps.
+          if (hasShield) { defused = n; hasShield = false; continue; }
+          out.push(g.x, g.y);
+          return { ex: g.x, ey: g.y, signals, enemy: null, mine: n };
+        }
+      }
       for (const tg of a.targets) {
         if (!tg.alive || isPickup(tg.kind) || !targetContact(g, tg, tmp2)) continue;
         // A crystal that would shatter lets the preview fly on, as the ball will; anything it bounces off ends it.

@@ -1,5 +1,6 @@
 import { t } from '../i18n';
 import { CHAPTERS, MAX_STARS, STAGES, STAGE_MAP } from '../data/trickshot';
+import { RELAY_MEDALS } from '../sim/relay';
 import type { ArcadeKind, ArcadeResult } from '../sim/arcade';
 import { applyUnlock } from './progress';
 import { ACHIEVEMENTS } from '../data/meta';
@@ -17,7 +18,13 @@ export interface ArcadeMilestone {
   reward: Unlock;
 }
 
+export const relayTier = (score: number): number => RELAY_MEDALS.filter(at => score >= at).length;
+
 export const ARCADE_MILESTONES: ArcadeMilestone[] = [
+  { id: 'relay3', mode: 'relay', at: 3, reward: { type: 'research', amount: 2 } },
+  { id: 'relay6', mode: 'relay', at: 6, reward: { type: 'cosmetic', id: 'stardust' } },
+  { id: 'relay15', mode: 'relay', at: 15, reward: { type: 'research', amount: 5 } },
+  { id: 'relay30', mode: 'relay', at: 30, reward: { type: 'cosmetic', id: 'eclipse' } },
   { id: 'trick18', mode: 'trickshot', at: 18, reward: { type: 'coins', amount: 600 } },
   { id: 'trick36', mode: 'trickshot', at: 36, reward: { type: 'cosmetic', id: 'trickster' } },
   { id: 'trick54', mode: 'trickshot', at: 54, reward: { type: 'research', amount: 5 } },
@@ -85,6 +92,7 @@ export function stageAfter(p: Profile, id: string): string | null {
 }
 
 export function milestoneProgress(p: Profile, mode: ArcadeKind): number {
+  if (mode === 'relay') return p.relay.medals;
   return mode === 'trickshot' ? totalStars(p) : mode === 'rebound' ? p.arcade.reboundBest : p.arcade.siegeBest;
 }
 
@@ -108,6 +116,27 @@ export function applyArcade(p: Profile, r: ArcadeResult): ArcadeReport {
       report.research += PERFECT_RESEARCH(chapter.n);
       report.perfected = chapter.n;
     }
+  } else if (r.mode === 'relay' && r.cleared && !r.relayDay) {
+    report.bestBefore = p.relay.practice;
+    p.relay.practice = Math.max(p.relay.practice, r.score ?? 0);
+    report.newBest = p.relay.practice > report.bestBefore;
+  } else if (r.mode === 'relay' && r.cleared && r.relayDay) {
+    const book = p.relay;
+    const score = Math.max(0, Math.floor(r.score ?? 0));
+    report.bestBefore = book.day === r.relayDay ? book.best : 0;
+    report.newBest = score > book.record;
+    // A restored older board cannot roll back the ledger and earn the same medals again.
+    const dayNumber = (day: string) => day.split('-').reduce((n, part) => n * 100 + Number(part), 0);
+    if (dayNumber(r.relayDay) >= dayNumber(book.day)) {
+      report.newBest = score > report.bestBefore;
+      const earned = Math.max(0, relayTier(score) - relayTier(report.bestBefore));
+      book.medals += earned;
+      report.coins += earned * 100;
+      if (report.newBest || book.day !== r.relayDay) book.ghost = r.routes ?? [];
+      book.day = r.relayDay;
+      book.best = Math.max(score, report.bestBefore);
+    }
+    book.record = Math.max(book.record, score);
   } else if (r.mode === 'rebound') {
     const wave = Math.max(0, Math.floor(r.wave ?? 0));
     const score = Math.max(0, Math.floor(r.score ?? 0));
@@ -157,5 +186,6 @@ export function applyArcade(p: Profile, r: ArcadeResult): ArcadeReport {
 
 /** The milestone's threshold in words: so many stars, or so many turns. */
 export function milestoneText(m: ArcadeMilestone): string {
+  if (m.mode === 'relay') return t('relay.medals', { n: m.at });
   return m.mode === 'trickshot' ? t('arcade.starReward', { n: m.at }) : m.mode === 'rebound' ? t('arcade.waveReward', { n: m.at }) : t('arcade.turnReward', { n: m.at });
 }

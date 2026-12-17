@@ -957,6 +957,15 @@ html[dir='rtl'] .arena-card::after { background: linear-gradient(270deg, #070b16
 .recall-label { font-size: clamp(8px, calc(var(--s) * 10px), 10px); line-height: 1.1; letter-spacing: 1px; font-weight: 900; }
 .recall small { font: 700 9px/1 var(--font); color: #c3dbe9; white-space: nowrap; }
 .recall::after { content: ''; position: absolute; left: 14px; right: 14px; bottom: 4px; height: 3px; border-radius: 2px; background: linear-gradient(to right, #8debdc var(--recall-p, 100%), #395262 0); }
+.arcade-hud .relay-boost, .arcade-hud .relay-ghost { font-size: clamp(9px, calc(var(--s) * 13px), 13px); padding: 2px; gap: 1px; }
+.arcade-hud .relay-boost { color: #ffd166; border-color: #ffce708f; background: linear-gradient(145deg,#473328,#191524); }
+.arcade-hud .relay-boost b { font-size: 1.6em; }
+.arcade-hud .relay-boost[aria-pressed='true'] { background: #ffd166; color: #331e05; box-shadow: 0 0 20px #ffd16655; }
+.arcade-hud .relay-ghost { color: #d6adff; border-color: #deb4ff70; background: #221836; }
+#ui:not([data-left-handed]) .relay-ghost { left: auto; right: 12px; }
+#ui[data-left-handed] .relay-ghost { left: 12px; right: auto; }
+.arcade-hud .relay-ghost[aria-pressed='false'] { opacity: .65; }
+.arcade-hud :is(.relay-boost,.relay-ghost)::after { display: none; }
 .recall:disabled { opacity: .55; }
 .recall.parry {
   color: #062326; background: linear-gradient(155deg, #d1fff0, #55e3c2);
@@ -1270,6 +1279,27 @@ html[dir='rtl'] .arena-card::after { background: linear-gradient(270deg, #070b16
 .arcade-milestone-copy small { font-size: 11.5px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .arcade-milestone-progress { font-size: 11.5px; font-weight: 800; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .arcade-siege-card { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 16px; background: linear-gradient(140deg, #ffd16618, var(--surface) 70%); border: 1px solid #ffd16640; }
+.relay-actions { display:grid; width:100%; grid-template-columns: minmax(0,1fr) minmax(0,2fr); gap:8px; }
+.relay-actions .arcade-play { width:100%; font-size:clamp(13px,4vw,18px); padding:8px 4px; }
+.relay-actions .arcade-play > .icon { display:none; }
+.relay-shuffle { color:#d7bcff; background:linear-gradient(135deg,#302349,#15192d); border-color:#bb87ff55; gap:5px; padding:8px 5px; font-size:14px; }
+.relay-shuffle .icon { width:16px; height:16px; }
+.relay-medals { display:grid; gap:6px; grid-template-columns:repeat(3,minmax(0,1fr)); }
+.relay-medals > div { display:flex; align-items:center; justify-content:center; gap:5px; background:#080e1d80; padding:10px 2px; border:1px solid var(--stroke); border-radius:10px; }
+.relay-medals .icon { width:16px; height:16px; color:#b08b72; }
+.relay-medals > div:nth-child(2) .icon { color:#c5d9eb; }
+.relay-medals > div:nth-child(3) .icon { color:var(--gold); }
+.relay-medals .won { border-color:#86ffde60; background:#69ffdf12; }
+.relay-medals > div.won :is(.icon,b) { color:#85ffe3; }
+.relay-medals > div b { font-size:14px; color:var(--text-2); }
+.relay-recap { text-align:center; font-size:14px; color:var(--gold); }
+.relay-recap p { margin:5px 0 0; font-size:13px; color:var(--text-2); }
+.relay-practice-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.relay-card { margin-top: 8px; }
+.relay-splits { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:4px; }
+.relay-splits div { display:grid; gap:5px; padding:9px 1px; text-align:center; color:#85ffe3; background:#69ffdf0d; border:1px solid #69ffdf33; border-radius:10px; }
+.relay-splits small { font-size:10px; color:var(--text-2); }
+.relay-card small { color: #85ffe3; }
 .arcade-siege-card b { font-size: 16px; font-weight: 900; color: var(--gold); }
 .arcade-siege-card p { margin: 0; font-size: 13px; line-height: 1.45; color: var(--text-2); }
 .arcade-siege-art { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; width: 100%; max-width: 300px; margin-bottom: 4px; direction: ltr; }

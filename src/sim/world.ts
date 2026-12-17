@@ -24,7 +24,7 @@ import { updateEnemy } from './enemies';
 import { MAX_DISTINCT_UPGRADES, makeOffers, type Offer } from './offers';
 import { RIFTS, riftAt, sigilTotals, type RiftDef } from '../data/rifts';
 import { sendHome, stepBall } from './physics';
-import { createArcade, type Arcade } from './arcade';
+import { createArcade, type Arcade, type ArcadeKind } from './arcade';
 import { STAGE_MAP } from '../data/trickshot';
 import { ResonanceCircuit } from './resonance';
 import type { Modifier } from './stats';
@@ -89,11 +89,12 @@ export interface RunConfig {
   sigils?: string[];
   /** Trickshot stage id (mode `trickshot`). */
   stage?: string;
+  relayDay?: string;
 }
 
-export type RunMode = 'standard' | 'gauntlet' | 'descent' | 'rift' | 'expedition' | 'trickshot' | 'siege' | 'rebound';
+export type RunMode = 'standard' | 'gauntlet' | 'descent' | 'rift' | 'expedition' | ArcadeKind;
 /** Modes with rules of their own (see `src/sim/arcade.ts`): no enemies, upgrades or hull. */
-export const isArcadeMode = (m: RunMode | undefined): m is 'trickshot' | 'siege' | 'rebound' => m === 'trickshot' || m === 'siege' || m === 'rebound';
+export const isArcadeMode = (m: RunMode | undefined): m is ArcadeKind => m === 'trickshot' || m === 'siege' || m === 'rebound' || m === 'relay';
 
 /** Where the Sentinel drones hover above the line. */
 export const SENTINEL_POS: [number, number][] = [[118, DEFENSE_Y - 26], [422, DEFENSE_Y - 26]];
@@ -337,7 +338,7 @@ export class World {
   readonly power: number;
   /** Every Sigil effect this run carries. */
   readonly sigils: ReturnType<typeof sigilTotals>;
-  /** Trickshot or Siege rules, when this run is one of the arcade modes. */
+  /** Mode rules for Arcade runs. */
   readonly arcade: Arcade | null;
   /** The depth's Afflictions. */
   readonly afflictions: Set<AfflictionRule>;
@@ -1013,7 +1014,7 @@ export class World {
   beginAim(): void {
     if (this.state !== 'playing' || this.endTimer >= 0) return;
     // A Siege volley keeps the angle it was fired at: no re-aiming until every ball is home.
-    if (this.arcade?.kind === 'siege' && !this.arcade.canFire()) return;
+    if ((this.arcade?.kind === 'siege' || this.arcade?.kind === 'relay') && !this.arcade.canFire()) return;
     this.returnShot = null;
     this.aim.preview = false;
     this.aim.cancelAt = null;
@@ -1075,8 +1076,8 @@ export class World {
   }
 
   canRecall(): boolean {
-    // Rebound keeps its balls in play by paddle: a recall would only throw one away.
-    if (this.arcade?.kind === 'rebound') return false;
+    // Rebound uses a paddle. Relay commits the whole shot, including the risk of a mine.
+    if (this.arcade?.kind === 'rebound' || this.arcade?.kind === 'relay') return false;
     return this.state === 'playing' && this.endTimer < 0 && this.recallCooldown <= 0 &&
       this.balls.some(b => b.kind === 'main' && b.state === 'flight' && !b.dead);
   }
