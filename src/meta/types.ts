@@ -5,6 +5,8 @@ export interface Loadout {
   impact: string;
   momentum: string;
   trail: string;
+  payload?: import('../data/payloads').Payload | 'none';
+  reservePayload?: boolean;
 }
 
 export interface Settings {
@@ -22,6 +24,7 @@ export interface Settings {
   haptics: boolean;
   /** Mirrors Recall and Surge so the main action sits under the left thumb. */
   leftHanded: boolean;
+  fastFlight: boolean;
   /** Softens full-screen flashes and the low-hull pulse. */
   reduceFlashes: boolean;
   /** Graphics tier; `auto` steps down on its own when the device cannot hold the frame rate. */
@@ -74,7 +77,10 @@ export interface Profile {
   unlockedParts: string[];
   unlockedUpgrades: string[];
   researchNodes: string[];
+  trials: import('./trial').TrialRecord;
+  bestShot: import('../sim/highlight').Highlight | null;
   loadout: Loadout;
+  payloadBanks: Record<import('../data/payloads').Payload, number>;
   presets: (Loadout & { name: string })[];
   mastery: Record<string, number>;
   /** Account-wide specialization, snapshotted when a run begins. */
@@ -208,10 +214,14 @@ export interface DailyRecord {
 }
 
 export interface RunSummary {
+  highlight?: import('../sim/highlight').Highlight;
   /** Damage meter: [skill, damage] pairs, largest first (see `World.damageBy`). */
   damageBy?: [string, number][];
   powerShots?: number;
   powerBanks?: number;
+  payload?: import('../data/payloads').Payload;
+  payloadHits?: number;
+  payloadBanks?: number;
   starfalls?: number;
   recalls?: number;
   parried?: number;

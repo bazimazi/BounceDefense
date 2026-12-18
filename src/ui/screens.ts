@@ -1,4 +1,6 @@
-import { formatMult, formatNum, formatTime } from '../core/math';
+import { TRIAL_IDS, RIGS, type TrialId, type TrialResult } from '../sim/trial';
+import { TRIAL_MEDALS, TRIAL_TRAILS, type TrialReport } from '../meta/trial';
+import { formatMult, formatNum, formatScore, formatTime } from '../core/math';
 import { dailySeed } from '../core/rng';
 import { ARENAS, ARENA_MAP, DIFFICULTIES, EVENT_MAP, PACTS, PACT_MAP } from '../data/arenas';
 import { CORES, CORE_MAP, PART_MAP, TRAILS } from '../data/balls';
@@ -29,6 +31,9 @@ import { talentPointsUsable } from '../meta/talents';
 import { ARCADE_MILESTONES, arcadeUnlocked, milestoneProgress, milestoneText, nextStage, stageAfter, stageOpen, totalStars, type ArcadeReport } from '../meta/arcade';
 import { CHAPTERS, CHAPTER_MAP, MAX_STARS, STAGES, STAGE_MAP } from '../data/trickshot';
 import { SiegeRun, TrickshotRun, type ArcadeKind, type ArcadeResult } from '../sim/arcade';
+import { highlightPlayer } from './highlight';
+import type { Highlight } from '../sim/highlight';
+import { PAYLOADS, PAYLOAD_COLOR, PAYLOAD_GOALS, payloadChoice, payloadReward, type Payload } from '../data/payloads';
 import { dailyKey } from '../core/rng';
 import { RelayRun, RELAY_MEDALS } from '../sim/relay';
 import { ReboundRun } from '../sim/rebound';
@@ -714,6 +719,7 @@ export class UI {
         difficulty.apex?.length ? h('p', { class: 'difficulty-info difficulty-apex' }, icon('skull'), difficulty.rules[0]) : null,
         ...(s.difficulty >= ASCENSION_TIER && s.mode !== 'gauntlet' ? this.ascensionPicker(update) : []),
       ] : []),
+      p.tutorialDone ? this.payloadRow() : null,
       ...(choice.pacts && s.mode !== 'rift' ? [
         sectionTitle(t('setup.pacts')),
         h('p', { class: 'sheet-intro' }, t('home.pactsIntro')),
@@ -960,10 +966,12 @@ export class UI {
       sectionTitle(t('loadout.parts')),
       h('div', { class: 'slot-list reveal' },
         slotRow('shell'), slotRow('impact'), slotRow('momentum'),
+        p.tutorialDone ? this.payloadRow() : null,
         h('button', { class: 'slot-row', 'data-motion-key': 'slot:trail', onclick: () => { this.click(); this.trailSheet(); } },
           h('span', { class: 'slot-icon trail-swatch', style: `background:linear-gradient(135deg,${trail.colors[0]},${trail.colors[1]})` }),
           h('span', { class: 'slot-copy' }, h('small', {}, t('loadout.trail')), h('b', {}, trail.name)),
           icon('forward', 'chev'))),
+      p.bestShot ? this.shotButton(p.bestShot, true) : null,
       sectionTitle(t('loadout.presets')),
       h('div', { class: 'preset-row presets' }, [0, 1, 2].map(i => {
         const pr = p.presets[i];
@@ -972,7 +980,7 @@ export class UI {
           h('div', { class: 'preset-actions' },
             // The stored name is kept for older saves; the card shows a label derived from the parts.
             h('button', { class: 'small-btn', onclick: () => { p.presets[i] = { ...l, name: presetLabel(l) }; this.toast(t('loadout.presetSaved')); save(); } }, t('common.save')),
-            pr ? h('button', { class: 'small-btn', onclick: () => { Object.assign(l, { core: pr.core, shell: pr.shell, impact: pr.impact, momentum: pr.momentum, trail: pr.trail }); this.armoryIndex = -1; save(); } }, t('common.load')) : null));
+            pr ? h('button', { class: 'small-btn', onclick: () => { Object.assign(l, { core: pr.core, shell: pr.shell, impact: pr.impact, momentum: pr.momentum, trail: pr.trail, payload: payloadChoice(pr.payload), reservePayload: !!pr.reservePayload }); this.armoryIndex = -1; save(); } }, t('common.load')) : null));
       })));
   }
 
@@ -1025,6 +1033,52 @@ export class UI {
         !unlocked ? h('small', { class: 'option-lock' }, icon('lock'), def.unlock!.text) : null),
       selected ? h('span', { class: 'option-state' }, icon('check')) : !unlocked && cost ? h('span', { class: `option-price ${affordable ? 'ok' : ''}` }, amount('coins', cost)) : null);
     }));
+  }
+
+  private shotButton(shot: Highlight, record = false): HTMLElement {
+    const title = t(record ? 'film.record' : 'film.best');
+    return h('button', { class: 'shot-button' + (record ? ' shot-record' : ''), onclick: () => {
+      this.click();
+      this.openSheet('highlight', title, () => [highlightPlayer(shot)], 'film-sheet');
+    } }, icon('play'), h('b', {}, title), h('span', {}, t('film.count', { n: shot.hits })), icon('forward'));
+  }
+
+  private payloadRow(): HTMLElement {
+    const id = payloadChoice(this.p.loadout.payload);
+    return h('button', { class: 'slot-row payload-row', 'data-motion-key': 'slot:payload',
+      onclick: () => { this.click(); this.payloadSheet(); } },
+      h('span', { class: 'slot-icon', style: `color:${PAYLOAD_COLOR[id]}` }, icon(id === 'none' ? 'bolt' : id)),
+      h('span', { class: 'slot-copy' }, h('small', {}, t('payload.title')), h('b', {}, t(`payload.${id}`))),
+      icon('forward', 'chev'));
+  }
+
+  private payloadProgress(id: Payload): HTMLElement {
+    const n = this.p.payloadBanks[id];
+    const max = PAYLOAD_GOALS.find(at => n < at);
+    const text = max ? t('payload.track', { n, max, reward: describeUnlock(payloadReward(id, max)) }) : t('payload.mastered', { n });
+    return h('span', { class: 'payload-progress', style: `--ink:${PAYLOAD_COLOR[id]}` },
+      h('span', {}, text), h('span', { class: 'payload-bar' }, h('i', { style: `width:${max ? 100 * n / max : 100}%` })));
+  }
+
+  private payloadSheet(): void {
+    const l = this.p.loadout;
+    this.openSheet('payload', t('payload.title'), () => [
+      h('p', { class: 'sheet-intro' }, t('payload.intro')),
+      h('button', { class: 'payload-reserve', role: 'switch', 'aria-checked': String(!!l.reservePayload),
+        onclick: (event: Event) => {
+          l.reservePayload = !l.reservePayload;
+          (event.currentTarget as HTMLElement).setAttribute('aria-checked', String(l.reservePayload));
+          this.click(); this.game.save();
+        } }, h('span', { class: 'payload-copy' }, h('b', {}, t('payload.reserve')), h('small', {}, t('payload.reserveDesc'))),
+        h('span', { class: 'payload-switch', 'aria-hidden': 'true' })),
+      h('div', { class: 'payload-options' }, [...PAYLOADS, 'none' as const].map(id =>
+        h('button', { class: 'payload-option', style: `--ink:${PAYLOAD_COLOR[id]}`, 'data-payload': id,
+          'aria-pressed': String(payloadChoice(l.payload) === id),
+          onclick: () => { l.payload = id; this.game.save(); this.click(); this.navigation.dismiss(); } },
+          h('span', { class: 'payload-emblem' }, icon(id === 'none' ? 'bolt' : id)),
+          h('span', { class: 'payload-copy' }, h('b', {}, t(`payload.${id}`)), h('small', {}, t(`payload.${id}Desc`)), id === 'none' ? null : this.payloadProgress(id)),
+          payloadChoice(l.payload) === id ? icon('check') : null))),
+    ], 'payload-sheet');
   }
 
   private trailSheet(): void {
@@ -1425,7 +1479,7 @@ export class UI {
     const s = this.p.settings;
     const apply = () => { this.game.applySettings(); this.game.save(); };
     const switchState = (on: boolean) => (on ? t('settings.on') : t('settings.off'));
-    type ToggleKey = 'shake' | 'damageNumbers' | 'damageMeter' | 'debug' | 'haptics' | 'leftHanded' | 'reduceFlashes';
+    type ToggleKey = 'shake' | 'damageNumbers' | 'damageMeter' | 'debug' | 'haptics' | 'leftHanded' | 'fastFlight' | 'reduceFlashes';
     const toggle = (glyph: IconName, label: string, desc: string, key: ToggleKey) =>
       h('button', {
         type: 'button', class: 'setting-switch', role: 'switch', 'aria-label': label, 'aria-checked': String(s[key]), 'data-setting': key,
@@ -1498,6 +1552,7 @@ export class UI {
           h('span', { class: 'aim-check', 'aria-hidden': 'true' }, icon('check')),
           h('span', { class: 'setting-name' }, m === 'direct' ? t('settings.aimDirect') : t('settings.aimSlingshot')),
           h('small', { class: 'setting-desc' }, m === 'direct' ? t('settings.aimDirectDesc') : t('settings.aimSlingshotDesc'))))),
+          toggle('bolt', t('settings.fastFlight'), t('settings.fastFlightDesc'), 'fastFlight'),
           toggle('armory', t('settings.leftHanded'), t('settings.leftHandedDesc'), 'leftHanded')),
         section(t('settings.combat'),
           toggle('shake', t('settings.shake'), t('settings.shakeDesc'), 'shake'),
@@ -1592,12 +1647,14 @@ export class UI {
         h('div', {}, h('small', {}, t('hud.hull')), h('b', { class: 'compact-hull' })),
         h('div', {}, h('small', {}, t('hud.run')), h('b', { class: 'compact-run' })),
         h('div', {}, h('small', {}, t('hud.combo')), h('b', { class: 'compact-combo' })),
-        h('div', {}, h('small', {}, t('hud.resonance')), h('b', { class: 'compact-signal' }))),
+        h('div', {}, h('small', {}, t('hud.resonance')), h('b', { class: 'compact-signal' })),
+        this.game.world?.payload.kind && this.game.world.payload.kind !== 'none' ?
+          h('div', {}, h('small', {}, t(`payload.${this.game.world.payload.kind}`)), h('b', { class: 'compact-payload' })) : null),
       h('div', { class: 'compact-details' },
         h('div', {}, h('small', {}, t('hud.runDetails')), h('b', { class: 'compact-level' })),
-        h('div', {}, h('small', {}, t('hud.event')), h('b', { class: 'compact-event' })),
-        h('div', {}, h('small', {}, t('hud.boss')), h('b', { class: 'compact-boss' })),
-        h('div', {}, h('small', {}, t('hud.nextUpgrade')), h('div', { class: 'compact-xp' }, h('span')))));
+        h('div', {}, h('small', {}, t(this.game.world?.trial ? 'relay.today' : 'hud.event')), h('b', { class: 'compact-event' })),
+        h('div', {}, h('small', {}, t(this.game.world?.trial ? 'arcade.result.score' : 'hud.boss')), h('b', { class: 'compact-boss' })),
+        h('div', {}, h('small', {}, t(this.game.world?.trial ? 'trial.title' : 'hud.nextUpgrade')), h('div', { class: 'compact-xp' }, h('span')))));
     this.compactTelemetry = telemetry;
     this.meterBtn = h('button', {
       class: 'hudbtn meter-btn', 'aria-label': t('hud.damageMeter'), title: t('hud.damageMeter'), 'aria-pressed': String(this.p.settings.damageMeter),
@@ -1691,11 +1748,13 @@ export class UI {
       const bossHp = bosses.reduce((sum, e) => sum + e.hp, 0), bossMax = bosses.reduce((sum, e) => sum + e.maxHp, 0);
       const labels: Record<string, string> = {
         hull: `${formatNum(Math.ceil(w.hp))} / ${formatNum(w.maxHp)}`,
-        run: formatTime(w.time),
+        run: formatTime(w.trial ? Math.ceil(w.trial.left) : w.time),
         combo: `${formatNum(w.combo.count)}×`, signal,
-        level: t('hud.level', { level: w.level, kills: formatNum(w.run.kills) }),
-        event: w.event ? t('hud.eventTimer', { name: EVENT_MAP[w.event.id].name, n: Math.ceil(w.event.dur - w.event.t) }) : t('hud.clear'),
-        boss: w.director.bossActive ? t('hud.bossHp', { name: BOSS_MAP[w.director.bossId]?.name ?? t('hud.boss'), pct: Math.ceil(bossHp / (bossMax || 1) * 100) }) :
+        ...(w.payload.kind !== 'none' ? { payload: w.payload.ready ? t(w.cfg.reservePayload && !w.isPowerWindow() ? 'payload.gold' : 'payload.ready') :
+          t('hud.in', { n: Math.ceil(w.payload.remaining) }) } : {}),
+        level: w.trial ? t('trial.wave', { n: Math.min(3, 1 + Math.floor(w.time / 20)) }) : t('hud.level', { level: w.level, kills: formatNum(w.run.kills) }),
+        event: w.trial ? (w.trial.delta === null ? '—' : w.trial.paceLabel()) : w.event ? t('hud.eventTimer', { name: EVENT_MAP[w.event.id].name, n: Math.ceil(w.event.dur - w.event.t) }) : t('hud.clear'),
+        boss: w.trial ? formatScore(w.trial.score) : w.director.bossActive ? t('hud.bossHp', { name: BOSS_MAP[w.director.bossId]?.name ?? t('hud.boss'), pct: Math.ceil(bossHp / (bossMax || 1) * 100) }) :
           t('hud.bossIn', { time: formatTime(Math.max(0, w.director.bossTime - w.time)) }),
       };
       for (const [key, raw] of Object.entries(labels)) {
@@ -1703,7 +1762,7 @@ export class UI {
         if (el.textContent !== value) el.textContent = value;
       }
       const xp = this.compactTelemetry.querySelector('.compact-xp > span') as HTMLElement;
-      xp.style.width = `${Math.min(100, w.xp / w.xpNext * 100)}%`;
+      xp.style.width = `${Math.min(100, (w.trial ? w.time / 60 : w.xp / w.xpNext) * 100)}%`;
     }
   }
 
@@ -1928,8 +1987,9 @@ export class UI {
     const overlay = h('div', { class: 'levelup pause-overlay' },
       h('div', { class: 'pause-head' },
         h('div', { class: 'lvtitle' }, t('pause.title')),
-        h('div', { class: 'pause-run' }, t('pause.runLine', { arena: w.arena.name, difficulty: w.gauntlet ? t('home.gauntletTag', { difficulty: w.diff.name }) : w.depth ? t('home.depthTag', { n: w.depth }) : w.rift ? w.rift.name : w.asc.size ? t('home.ascensionTag', { difficulty: w.diff.name, n: w.asc.size }) : w.diff.name, time: formatTime(w.time), level: w.level, kills: formatNum(w.run.kills) }))),
+        h('div', { class: 'pause-run' }, w.trial ? t('trial.title') + ' · ' + formatTime(Math.ceil(w.trial.left)) + ' · ' + formatScore(w.trial.score) : t('pause.runLine', { arena: w.arena.name, difficulty: w.gauntlet ? t('home.gauntletTag', { difficulty: w.diff.name }) : w.depth ? t('home.depthTag', { n: w.depth }) : w.rift ? w.rift.name : w.asc.size ? t('home.ascensionTag', { difficulty: w.diff.name, n: w.asc.size }) : w.diff.name, time: formatTime(w.time), level: w.level, kills: formatNum(w.run.kills) }))),
       h('div', { class: 'scroll pause-body' },
+        w.trial ? guide(t('trial.tip'), t('trial.hunt') + ' ' + t('trial.rules')) : null,
         w.cfg.expedition ? guide(t('exp.leg', { n: w.cfg.expedition.leg }), w.cfg.pacts.map(id => PACT_MAP[id].name + ' · ' + PACT_MAP[id].desc).join(' ')) : null,
         // A Descent depth's Afflictions stay readable mid-run.
         w.afflictions.size || w.rift?.pacts.length ? h('div', { class: 'build-tags pause-afflictions', 'aria-label': t('pause.afflictions') },
@@ -1950,6 +2010,7 @@ export class UI {
           h('span', { class: 'tag', title: tl.desc(w.talents[tl.id]) }, t('pause.talentChip', { icon: tl.icon, name: tl.name, rank: w.talents[tl.id], max: tl.maxRank })))) : null,
         h('details', { class: 'manual' },
           h('summary', {}, icon('info'), t('pause.manual')),
+          w.payload.kind !== 'none' ? guide(t(`payload.${w.payload.kind}`), t('payload.intro') + ' ' + t(`payload.${w.payload.kind}Desc`)) : null,
           guide(t('pause.precision'), t('pause.precisionDesc')),
           guide(t('pause.powerShot'), t('pause.powerShotDesc')),
           guide(t('fx.powerBank'), t('pause.bankDesc')),
@@ -2027,10 +2088,10 @@ export class UI {
     } }, icon('restart'), t('relay.remix')) as HTMLButtonElement;
   }
 
-  private medalTrack(score: number): HTMLElement {
+  private medalTrack(score: number, thresholds: readonly number[] = RELAY_MEDALS): HTMLElement {
     return h('div', { class: 'relay-medals', 'aria-label': t('relay.earned') },
-      RELAY_MEDALS.map(at => h('div', { class: score >= at ? 'won' : '' },
-        icon(score >= at ? 'check' : 'trophy'), h('b', { class: 'num' }, formatNum(at)))));
+      thresholds.map(at => h('div', { class: score >= at ? 'won' : '' },
+        icon(score >= at ? 'check' : 'trophy'), h('b', { class: 'num' }, formatScore(at)))));
   }
 
   private arcadePlayButton(): HTMLButtonElement {
@@ -2040,6 +2101,49 @@ export class UI {
       onclick: () => { this.click(); this.game.startArcade(this.arcadeMode, stage?.id); },
     }, icon('play'), h('strong', {}, t(this.arcadeMode === 'relay' ? 'relay.daily' : 'arcade.play')),
     stage ? h('small', { class: 'arcade-play-sub' }, t('arcade.result.stageLine', { chapter: stage.chapter, n: STAGES.filter(s => s.chapter === stage.chapter).indexOf(stage) + 1 })) : null) as HTMLButtonElement;
+  }
+
+  private trialProgress(unlocked?: string): HTMLElement {
+    const n = this.p.trials.medals;
+    const next = TRIAL_TRAILS.find(item => n < item.at);
+    const trail = TRAILS.find(tr => tr.id === (unlocked ?? next?.id ?? 'corona'))!;
+    const label = unlocked ? t('trial.unlock', { trail: trail.name }) :
+      next ? t('trial.progress', { n, goal: next.at, trail: trail.name }) : t('trial.owned');
+    return h('div', { class: 'trial-progress' }, icon(unlocked || !next ? 'check' : 'trophy'),
+      h('div', {}, h('b', {}, label), h('div', { class: 'trial-track' },
+        h('span', { style: `width:${unlocked || !next ? 100 : 100 * n / next.at}%;background:linear-gradient(90deg,${trail.colors.join(',')})` }))));
+  }
+
+  private trialsSheet(initial: TrialId = 'tesla'): void {
+    let id = initial;
+    const title = t('trial.title');
+    const today = (key: TrialId) => this.p.trials.day === dailyKey() ? this.p.trials.scores[key] : 0;
+    const build = () => [
+      h('p', { class: 'sheet-intro' }, t('trial.intro')),
+      ...TRIAL_IDS.map(key => {
+        const core = CORE_MAP[key];
+        return h('button', { class: 'trial-rig', 'data-rig': key, 'aria-pressed': String(id === key),
+          style: `--rig:${core.color}`, onclick: () => {
+            this.click();
+            id = key;
+            this.openSheetInPlace('trials', title, build, footer);
+            this.overlay?.querySelector<HTMLButtonElement>(`[data-rig="${key}"]`)?.focus({ preventScroll: true });
+          } },
+          orb(core.color, 'small'),
+          h('span', {}, h('b', {}, core.name, ' · ', t(`payload.${RIGS[key].payload}`)), h('small', {}, t(`trial.${key}`))),
+          h('span', { class: 'trial-daily' }, icon(id === key ? 'check' : 'trophy'), formatScore(today(key))));
+      }),
+      h('div', { class: 'trial-info' },
+        h('b', {}, t('relay.today'), ' · ', formatScore(today(id)), '  /  ', t('relay.record'), ' · ', formatScore(this.p.trials.records[id])),
+        this.medalTrack(today(id), TRIAL_MEDALS),
+        this.trialProgress(),
+        h('p', {}, t('trial.hunt')), h('p', {}, t('trial.payout')), h('p', {}, t('trial.rules')),
+        today(id) ? h('p', {}, t('trial.ghost')) : null),
+    ];
+    const footer = () => [h('button', { class: 'primary big launch-button trial-play', onclick: () => {
+      this.click(); this.game.startTrial(id);
+    } }, icon('play'), t('trial.play', { core: CORE_MAP[id].name }))];
+    this.openSheet('trials', title, build, 'trials-sheet', footer);
   }
 
   private arcadeBody(): (Node | null)[] {
@@ -2065,7 +2169,8 @@ export class UI {
       }));
     };
     const body: (Node | null)[] = [
-      h('p', { class: 'sheet-intro' }, t('arcade.intro')),
+      h('button', { class: 'trials-link', onclick: () => { this.click(); this.trialsSheet(); } },
+        icon('trophy'), h('span', {}, h('b', {}, t('trial.title')), h('small', {}, t('trial.tip'))), icon('play')),
       h('div', { class: 'mode-options arcade-modes', role: 'radiogroup', 'aria-label': t('arcade.title') },
         option('trickshot', 'crystal', t('arcade.trickshot'), t('arcade.trickshotDesc'), t('arcade.stars', { n: stars, max: MAX_STARS })),
         option('siege', 'siege', t('arcade.siege'), t('arcade.siegeDesc'), p.arcade.siegeBest ? t('arcade.siegeBest', { n: p.arcade.siegeBest }) : t('arcade.siegeNoBest')),
@@ -2128,6 +2233,42 @@ export class UI {
     }
     body.push(sectionTitle(t('arcade.milestones')), milestones('trickshot'));
     return body;
+  }
+
+  /** Compare the finished trial with the previous best before showing the updated record. */
+  trialResults(r: TrialResult, report: TrialReport, abandoned: boolean): void {
+    this.navigation.reset(() => this.home(), { key: 'results', restore: () => this.trialResults(r, report, abandoned) });
+    this.hideHud();
+    this.closeOverlay();
+    const book = this.p.trials;
+    const outcome = r.survived ? 'win' : abandoned ? 'ended' : 'lose';
+    const screen = h('div', { class: 'screen solid results trial-results ' + outcome },
+      h('div', { class: 'results-head' },
+        h('div', { class: 'results-emblem' }, icon(r.survived ? 'trophy' : 'flag')),
+        h('div', { class: 'result-title ' + outcome }, t(r.survived ? 'trial.complete' : 'arcade.result.ended')),
+        h('div', { class: 'results-sub' }, CORE_MAP[r.id].name, ' · ', formatTime(r.time), r.survived ? null : ' · ' + t('trial.tip'))),
+      h('div', { class: 'scroll results-body' },
+        h('div', { class: 'siege-score' }, h('b', { class: 'num' }, formatScore(r.score)),
+          h('span', {}, t(report.newBest ? 'arcade.result.newBest' : 'arcade.result.score'))),
+        r.survived && report.previous ? h('div', { class: 'trial-delta' }, t('trial.pace', {
+          n: (r.score > report.previous ? '+' : '') + formatScore(r.score - report.previous),
+        }), ' · ', t('trial.previous'), ' ', formatScore(report.previous)) : null,
+        r.survived ? this.medalTrack(r.score, TRIAL_MEDALS) : null,
+        this.trialProgress(report.unlocked[0]),
+        report.coins ? h('div', { class: 'reward-row' }, h('div', { class: 'reward-tile coins' },
+          icon('coin'), h('b', {}, '+' + formatNum(report.coins)), h('span', {}, t('common.coins')))) : null,
+        h('div', { class: 'stat-grid' },
+          statTile(t('relay.today'), formatScore(book.day === r.day ? book.scores[r.id] : 0), report.newBest),
+          statTile(t('relay.record'), formatScore(book.records[r.id])),
+          statTile(t('trial.bonus'), '+' + formatNum(r.bonus)),
+          statTile(t('trial.marks'), formatNum(r.marks) + ' / ' + formatNum(7)), statTile(t('trial.chain'), r.bestChain),
+          statTile(t('results.kills'), r.kills), statTile(t('results.powerBanks'), r.banks),
+          statTile(t('results.starfalls'), r.falls), statTile(t('results.parried'), r.parries))),
+      h('div', { class: 'results-actions' },
+        h('button', { class: 'home-btn', onclick: () => { this.click(); this.home(); this.arcadeSheet(); this.trialsSheet(r.id); } }, icon('arcade'), t('trial.title')),
+        h('button', { class: 'primary big', onclick: () => { this.click(); this.game.replay(); } }, icon('restart'), t('arcade.result.retry'))));
+    this.show(screen);
+    this.celebrate(screen, r.survived);
   }
 
   /** Arcade results: stars or turns, rewards counting up, milestones, and Next / Retry. */
@@ -2273,6 +2414,11 @@ export class UI {
           h('div', { class: 'mastery-copy' },
             h('div', { class: 'row' }, h('b', {}, t('results.rankShort', { n: r.rank.after })), r.rank.after > r.rank.before ? h('span', { class: 'level-up-tag' }, icon('arrowUp'), t('results.levelUp')) : null),
             h('div', { class: 'meter gold', role: 'presentation' }, h('i', { style: 'width:0%', 'data-to': String(r.rank.need ? r.rank.into / r.rank.need * 100 : 100) })))),
+        s.payload ? h('div', { class: 'payload-recap' },
+          h('b', {}, t(`payload.${s.payload}`), ' · ', t('payload.progress')), this.payloadProgress(s.payload),
+          abandoned && !s.victory && s.time < 90 ? h('small', {}, t('payload.early')) : null) : null,
+        s.highlight ? this.shotButton(s.highlight) : null,
+        s.highlight && this.p.bestShot && this.p.bestShot.hits > s.highlight.hits ? this.shotButton(this.p.bestShot, true) : null,
         unlockLines.length ? h('div', { class: 'unlock-list reveal' }, unlockLines.map(([glyph, text]) => h('div', { class: 'unlock-card' }, h('span', { class: 'unlock-icon' }, icon(glyph)), h('span', {}, text)))) : null,
         h('div', { class: 'stat-grid reveal' },
           statTile(t('results.kills'), formatNum(s.kills)),
@@ -2282,6 +2428,8 @@ export class UI {
           statTile(t('results.bounceChain'), s.maxWallChain, !!best && s.maxWallChain > best.chain && best.chain > 0),
           statTile(t('results.bosses'), s.bossesDefeated.length),
           statTile(t('results.powerShots'), s.powerShots ?? 0),
+          s.payload ? statTile(t('payload.hits'), s.payloadHits ?? 0) : null,
+          s.payload ? statTile(t('payload.banks'), s.payloadBanks ?? 0) : null,
           s.powerBanks ? statTile(t('results.powerBanks'), s.powerBanks) : null,
           statTile(t('results.starfalls'), s.starfalls ?? 0),
           statTile(t('results.recalls'), s.recalls ?? 0),

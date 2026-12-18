@@ -66,6 +66,7 @@ function ownerIndex() {
 }
 
 export function skillInfo(key: string): SkillInfo {
+  if (key === 'payload') return { name: t('payload.bomber'), icon: '✹', color: '#ff9f64' };
   if (key in SOURCES) {
     const s = SOURCES[key as keyof typeof SOURCES];
     return { name: t(`meter.src.${key}` as UiKey), icon: s.icon, color: s.color };

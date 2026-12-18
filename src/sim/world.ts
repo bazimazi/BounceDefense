@@ -1,4 +1,7 @@
 import { t, type UiKey } from '../i18n';
+import { RIGS, TrialRun, type TrialChoice } from './trial';
+import { Flight } from './highlight';
+import { PayloadSystem } from './payload';
 import { EventBus } from '../core/events';
 import { clamp } from '../core/math';
 import { Rng } from '../core/rng';
@@ -49,6 +52,7 @@ const alive = (item: { alive: boolean }) => item.alive;
 const activeBall = (ball: Ball) => !ball.dead;
 
 export interface RunConfig {
+  trial?: TrialChoice;
   seed: number;
   arena: string;
   difficulty: number;
@@ -62,6 +66,8 @@ export interface RunConfig {
   /** Research flags (reroll1, banish, fourth_card, codex, bounty, scope...). */
   flags: string[];
   trail: string;
+  payload?: import('../data/payloads').Payload | 'none';
+  reservePayload?: boolean;
   /** Already-known discoveries, so the sim knows what's "new". */
   known: Partial<Record<DiscoveryCat, string[]>>;
   tutorial?: boolean;
@@ -340,6 +346,28 @@ export class World {
   readonly sigils: ReturnType<typeof sigilTotals>;
   /** Mode rules for Arcade runs. */
   readonly arcade: Arcade | null;
+  readonly trial: TrialRun | null;
+  readonly payload: PayloadSystem;
+  bestFlight?: Flight;
+  fastFlight = false;
+  private lastLaunchAt = 0;
+
+  /** The optional second fixed step is only safe during hands-off travel. */
+  canFastForward(): boolean {
+    if (this.arcade || this.trial || this.cfg.tutorial || this.cfg.daily || this.endTimer >= 0 || this.state !== 'playing' ||
+        this.aim.active || this.aim.preview || this.hand || this.launchQueue || this.time - this.lastLaunchAt < .4 ||
+        this.director.bossActive || this.surge.active > 0) return false;
+    let flying = false;
+    for (const b of this.balls) {
+      if (b.kind !== 'main' || b.dead) continue;
+      if (b.state !== 'flight') return false;
+      flying = true;
+    }
+    if (!flying) return false;
+    for (const p of this.projectiles) if (timeToLine(p) <= PARRY_WINDOW + .6) return false;
+    for (const e of this.enemies) if (e.alive && (e.boss || e.y + e.r > DEFENSE_Y - 145)) return false;
+    return true;
+  }
   /** The depth's Afflictions. */
   readonly afflictions: Set<AfflictionRule>;
   /** Line damage multiplier from the depth and Ascension pressure. */
@@ -450,6 +478,8 @@ export class World {
     const caps: Record<string, number> = spare ? { extra_ball: spare } : {};
     this.build = new Build(core.id, mods, behaviors, [], caps);
     for (const u of core.startUpgrades) this.build.addUpgrade(u);
+    this.trial = cfg.trial ? new TrialRun(this, cfg.trial) : null;
+    if (this.trial) for (const id of RIGS[this.trial.choice.id].upgrades) this.build.addUpgrade(id);
     if (this.flags.has('evocat')) this.build.evoDiscount = 1;
     const sig = SIGNATURE_UPGRADE[core.id];
     if (this.flags.has('signature') && sig && cfg.pool.includes(sig) && this.build.level(sig) === 0) this.build.addUpgrade(sig);
@@ -470,6 +500,7 @@ export class World {
     this.maxHp = this.build.stats.maxHp;
     this.hp = this.maxHp;
     this.arcade = isArcadeMode(cfg.mode) && !cfg.tutorial ? createArcade(this, cfg.mode, cfg.stage) : null;
+    this.payload = new PayloadSystem(this);
     this.hand = this.maxBallsAllowed();
     if (cfg.mode === 'expedition') this.run.maxBallsOwned = this.hand;
     this.barrier.charges = this.build.stats.barrier;
@@ -679,6 +710,7 @@ export class World {
   }
 
   spawnPickup(kind: PickupKind, x: number, y: number, value: number): void {
+    if (this.trial && kind !== 'heal') return;
     if (this.pickups.length > 400 && kind === 'xp') {
       // merge into an existing gem to keep counts bounded
       const g = this.pickups[this.rng.int(0, this.pickups.length - 1)];
@@ -940,6 +972,7 @@ export class World {
   }
 
   gainXp(v: number): void {
+    if (this.trial) return;
     const event = this.event?.id === 'blackout' || this.event?.id === 'swarm_surge' ? 1.5 : 1;
     const mult = this.build.stats.xpGain * (1 + Math.min(this.combo.count, 200) * 0.002) * event;
     this.xp += v * mult;
@@ -1363,6 +1396,7 @@ export class World {
         this.bus.emit('over', { victory: this.victory });
         return;
       }
+      if (this.trial) return;
     }
 
     this.healBudget = Math.min(this.healBudget + dt * (this.build.has('evo_blood') ? 16 : 8), 20);
@@ -1411,7 +1445,8 @@ export class World {
       }
     }
 
-    this.director.update(dt);
+    if (this.trial) this.trial.update();
+    else this.director.update(dt);
     this.updateEvent(dt);
 
     // launching
@@ -1465,6 +1500,11 @@ export class World {
     this.updateObstacles(dt);
     this.updatePickups(dt);
     for (const [bh, p] of this.bh) bh.onTick?.(this, dt, p);
+    this.trial?.sample();
+    if (this.trial && this.endTimer < 0 && this.trial.left < 1e-8) {
+      this.finish(true);
+      this.emit({ t: 'sfx', name: 'victory' });
+    }
   }
 
   /** Linker tethers: a deflecting segment between each living pair, stopping short of both bodies. */
@@ -1546,6 +1586,7 @@ export class World {
         this.launchQueue++;
         break;
       }
+
       if (this.powerQueue > 0) {
         this.powerQueue--;
         this.powerShots++;
@@ -1557,6 +1598,9 @@ export class World {
         this.emit({ t: 'text', x: LAUNCHER_X, y: LAUNCHER_Y - 55, text: t('fx.powerShot'), color: '#ffe3a3' });
         this.emit({ t: 'sfx', name: 'power' });
       }
+      this.lastLaunchAt = this.time;
+      if (!this.arcade) b.flight = new Flight(this.time, b);
+      this.payload.load(b);
       this.emit({ t: 'sfx', name: 'launch' });
       for (const [bh, p] of this.bh) bh.onLaunch?.(this, b, p);
       if (this.rng.chance(st.echoChance)) {
@@ -1770,6 +1814,7 @@ export class World {
    * charge, doubled for a swift kill (more than half the mark left).
    */
   claimBounty(e: Enemy): void {
+    if (this.trial) return this.trial.claim(e);
     const swift = e.bounty > BOUNTY.time / 2;
     e.bounty = 0;
     this.run.bounties++;
@@ -1801,9 +1846,10 @@ export class World {
   finish(victory: boolean): void {
     if (this.endTimer >= 0 || this.state === 'over') return;
     // Endless follows a won run: falling there ends the run but keeps the victory.
+    this.trial?.seal(victory);
     this.victory = victory || this.director.endless;
     this.cancelAim();
-    this.endTimer = victory ? 2.5 : 1.2;
+    this.endTimer = this.trial ? .4 : victory ? 2.5 : 1.2;
     this.emit({ t: 'slowmo', dur: this.endTimer, scale: 0.3 });
     if (!victory) {
       this.banner(t('fx.defenseBroken'), '#ff3b3b', undefined, true);
@@ -1813,7 +1859,7 @@ export class World {
 
   /** Continue into endless mode after a victory. */
   continueEndless(): void {
-    if (!this.victory) return;
+    if (this.trial || !this.victory) return;
     this.state = 'playing';
     this.endTimer = -1;
     this.hp = Math.max(1, this.hp);
@@ -1835,6 +1881,8 @@ export class World {
       kills: r.kills, eliteKills: r.eliteKills, bossesDefeated: r.bossesDefeated, bossFightTimes: r.bossFightTimes,
       bossNoDamage: r.bossNoDamage && r.bossesDefeated.length > 0,
       damageDealt: r.damageDealt, damageTaken: r.damageTaken, healed: r.healed, bestCombo: r.bestCombo,
+      ...(this.payload.kind !== 'none' ? { payload: this.payload.kind, payloadHits: this.payload.hits, payloadBanks: this.payload.banks } : {}),
+      highlight: this.bestFlight?.clip(this.cfg.core, this.arena.id),
       powerShots: this.powerShots, powerBanks: this.powerBanks, starfalls: this.resonance.completed, recalls: this.recalls, parried: this.parried,
       maxWallChain: r.maxWallChain, maxBounceChain: r.maxBounceChain, maxBallsInFlight: r.maxBallsInFlight,
       maxBallsOwned: r.maxBallsOwned, maxMomentumTier: r.maxMomentumTier, fireKills: r.fireKills,

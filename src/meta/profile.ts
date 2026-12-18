@@ -1,3 +1,6 @@
+import { awardTrialTrails, cleanTrials, emptyTrials } from './trial';
+import { validHighlight } from '../sim/highlight';
+import { PAYLOADS, payloadChoice } from '../data/payloads';
 import { DEFAULT_LANGUAGE, isLanguage } from '../i18n';
 import type { DiscoveryCat, Profile } from './types';
 import { normalizeTalents } from '../data/talents';
@@ -29,7 +32,10 @@ export function defaultProfile(): Profile {
     unlockedParts: [],
     unlockedUpgrades: [],
     researchNodes: [],
-    loadout: { core: 'striker', shell: 'shell_std', impact: 'impact_std', momentum: 'mom_std', trail: 'classic' },
+    trials: emptyTrials(),
+    bestShot: null,
+    loadout: { core: 'striker', shell: 'shell_std', impact: 'impact_std', momentum: 'mom_std', trail: 'classic', payload: 'none', reservePayload: false },
+    payloadBanks: { bomber: 0, frost: 0, medic: 0 },
     presets: [],
     mastery: {},
     talents: {},
@@ -45,7 +51,7 @@ export function defaultProfile(): Profile {
     },
     cleared: {},
     bossKills: {},
-    settings: { language: DEFAULT_LANGUAGE, sfx: 0.8, music: 0.5, shake: true, damageNumbers: true, damageMeter: false, aimMode: 'direct', debug: false, haptics: true, leftHanded: false, reduceFlashes: false, graphics: 'auto' },
+    settings: { language: DEFAULT_LANGUAGE, sfx: 0.8, music: 0.5, shake: true, damageNumbers: true, damageMeter: false, aimMode: 'direct', debug: false, haptics: true, leftHanded: false, fastFlight: false, reduceFlashes: false, graphics: 'auto' },
     tutorialDone: false,
     runsSinceUnlock: 0,
     daily: { day: '', claimed: false, best: 0, runs: 0 },
@@ -112,6 +118,10 @@ export function migrate(raw: unknown): Profile {
     }
   }
   const p = mergeDefaults(base, data);
+  cleanTrials(p.trials);
+  awardTrialTrails(p);
+  if (!validHighlight(p.bestShot)) p.bestShot = null;
+  p.loadout.payload = payloadChoice(p.loadout.payload);
   // ...and pay the ranks that credit reaches, as a run would have (coins, Cores, Research, relics, the Sunset trail).
   if (creditedRank) {
     for (let r = 2; r <= rankLevel(p.rankXp).level; r++) rankRewards(r).forEach((u) => applyUnlock(p, u));
@@ -161,6 +171,7 @@ export function migrate(raw: unknown): Profile {
     const stars = whole(n, 0);
     if (STAGE_MAP[id] && stars > 0) trick[id] = Math.min(3, stars);
   }
+  for (const id of PAYLOADS) p.payloadBanks[id] = whole(p.payloadBanks[id], 0);
   p.relay.day = typeof p.relay.day === 'string' && /^\d{4}-\d{1,2}-\d{1,2}$/.test(p.relay.day) ? p.relay.day : '';
   p.relay.best = p.relay.day ? whole(p.relay.best, 0) : 0;
   p.relay.medals = whole(p.relay.medals, 0);

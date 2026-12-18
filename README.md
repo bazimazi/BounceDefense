@@ -39,6 +39,9 @@ npm run test:stability         # context recovery, denied services and 24 crowde
 npm run test:ui:back           # Back/forward across tabs, sheets, dialogs, paused runs and reload (ENGINE selects browser)
 npm run test:ui:motion         # tab/segment transitions, sheets, purchase feedback and the draft deal
 npm run test:ui:aim            # board-wide mouse/touch aiming, HUD layers and pointer capture
+npm run test:ui:payload        # equip, bank, replay, seek and verify optional fast flight
+npm run test:ui:trial          # play, pause, retry, earn a trail and restore scores after a reload
+npm run test:balance:trial     # compare six strategies on 20 daily formations with each kit
 npm run test:ui:relay          # daily boards, input, restart, ghosts, persistence, Shuffle and Persian results
 npm run test:ui:arcade         # Arcade: Trickshot cleared at par by real drags, Next/Restart/abandon, Siege volleys, Back, Persian
 npm run test:ui:i18n           # Persian: device detection, language picker, every screen, RTL paging, run flow
@@ -285,6 +288,37 @@ All artwork remains procedural, with no downloaded assets or new dependencies.
 | Pause | ❚❚ button | `Esc` / `P` |
 | Debug panel | Settings → Debug tools | `` ` `` or `?debug` in the URL |
 
+### Specialist shots and replays
+
+After First Contact, choose **Ball payload** from the Armory or run setup. Standard remains
+the default. A specialist launcher starts charged. Its next main ball carries the payload
+until the first unblocked enemy hit. The 16-second cooldown begins on launch and is shared
+across the volley. A recall spends the charge even if that ball missed. Turn on **Save for a
+power shot** to reserve the charge for a release during the gold window. Quick shots and
+stream fire then leave it ready. Presets remember both choices.
+
+| Payload | Direct hit | After a wall bounce |
+| --- | --- | --- |
+| Bomber | Blast for 140% of base shot damage | Wider blast for 200% |
+| Frost pulse | Freeze nearby enemies for 1.5 s | Wider freeze for 2.4 s |
+| Medic | Repair 3 hull or gain 10 Surge | Repair 5 hull or gain 18 Surge |
+
+Frost lasts 30% as long on bosses. Medic grants Surge at full hull or under Bloodless.
+The guide shows a dashed circle around a predicted area hit. Each payload tracks banked
+hits separately. Earn 2 Research at 10 banks, its exclusive trail at 50, and 6 Research at
+150. A run that ends naturally counts at any length. Abandoning before 90 seconds skips
+bank progress. Tutorial, Daily and the four Striker arcade modes use standard shots. Build Trials supply their own payloads.
+
+Open **Best shot** on Results to see the main ball with the most direct enemy contacts.
+The replay traces its path up to the last hit. Scrub the timeline or choose quarter, half,
+normal or double speed. The Armory keeps the personal best locally. A replay stores up
+to 384 samples, thinning older points in long flights and preserving portal breaks.
+
+**Settings → Fast flight** doubles the pace during hands-off travel after a 0.4-second
+launch delay. Aiming, a returning main ball, a threat near the line, an incoming shot
+within 1.4 seconds, Surge or a boss restores normal speed. It is off by default and
+leaves tutorials, Daily runs and Arcade at their normal pace.
+
 ### Resonance combat
 
 - **Reading the guide.** Rings mark rebounds. An orange cross warns of a frontal shield or
@@ -297,7 +331,7 @@ All artwork remains procedural, with no downloaded assets or new dependencies.
   Shards and clones cannot earn the bonus. The results screen counts successful volleys.
 - **Power shots:** releasing in the gold window grants +45% damage to that volley and starts each
   ball with five momentum (scaled by momentum gain). Quick shots still fire immediately.
-  A chime and short haptic cue mark the gold window. Arcade uses ordinary shots without this cue.
+  A chime and short haptic cue mark the gold window. The four Striker arcade modes use ordinary shots without this cue.
   Start a hold with a ball in flight and keep holding past 1.15 seconds to stream returning
   balls, even with just one ball. A fresh aim with every ball docked still waits for release.
   With an empty launcher, releasing during the quarter-second return arc queues one shot at
@@ -358,7 +392,7 @@ The pause screen includes a flight manual. Run results count power shots, starfa
 | Arena events | 12, five of them hostile (the only kind Abyss allows) |
 | Difficulty | 10 tiers (Normal to Abyss, then Oblivion, Cataclysm, Singularity, Pandemonium and Eternity, each with its own health pressure), a 30-step Ascension ladder (1–10 on Abyss and up, 11–20 on Singularity and up, 21–30 on Eternity) with stacking rules, growing pressure and growing rewards, and the endless Descent below Eternity (12 Afflictions), ten Rifts past Eternity and Boss Fury on the tiers above Abyss; 14 Risk Pacts (four of them Abyssal) |
 | Meta | Coins, Cores, Research and Aether (the Descent's currency); 10 Sigils from the Rifts; 5 endless Constellations (Might, Bastion, Ward, Ruin, Fortune); Workshop in four sections (14 Foundations, 17 Blueprints, 11 core Refits, 11 Overdrive lines of 50 levels each; 743 levels in all), 55-node Research tree in three branches (Foundations, Advanced, Apex; 667 points in all), Core Awakening (five Cores-bought ranks per core, the last a perk of its own), Mastery 1–30, Pilot Rank 1–100, 51 achievements, 44 challenges, daily and weekly contracts, Codex, 28 trails, build presets |
-| Modes | Arcade: Trickshot (24 puzzle stages), Siege (turn-based block breaker) and Rebound (real-time paddle waves), open after First Contact; Standard run, the Gauntlet (every boss back to back, opened by defeating all six), the Descent (an endless ladder of depths below Eternity, opened by an Eternity win), the Rifts (ten handcrafted trials past Eternity, each granting a permanent Sigil), Endless continuation after a victory, Daily Seed (a shared seed played at your strength: the hardest difficulty you have won, the highest Ascension you have won there and, once Risk Pacts are researched, a pact of the day; the first run each UTC day that lasts 90 seconds or wins pays +50% coins and +1 Research; today's challenge and best are shown on Home) |
+| Modes | Arcade: Trickshot (24 puzzle stages), Siege (turn-based block breaker), Rebound (real-time paddle waves), Star Relay and Build Trials, open after First Contact; Standard run, the Gauntlet (every boss back to back, opened by defeating all six), the Descent (an endless ladder of depths below Eternity, opened by an Eternity win), the Rifts (ten handcrafted trials past Eternity, each granting a permanent Sigil), Endless continuation after a victory, Daily Seed (a shared seed played at your strength: the hardest difficulty you have won, the highest Ascension you have won there and, once Risk Pacts are researched, a pact of the day; the first run each UTC day that lasts 90 seconds or wins pays +50% coins and +1 Research; today's challenge and best are shown on Home) |
 
 ### Damage types
 
@@ -379,9 +413,21 @@ Elemental power raises every status and arc.
 
 ### Arcade
 
-The **Arcade** button beside Daily opens four modes with rules of their own. Every arcade board plays the
-same for everyone: a bare Striker Core with no parts, Workshop, talents or research, and no upgrades.
-Arcade runs have separate rewards, badges and results. They do not advance Mastery or contracts.
+The **Arcade** button beside Daily opens five modes after First Contact. Build Trials lend you a kit.
+The other four modes use a bare Striker Core. Campaign equipment, research and talents stay out of
+Arcade. Runs have separate rewards and do not advance Mastery, payload milestones or contracts.
+
+- **Build Trials** gives you one minute to survive three waves. Choose Tesla with Frost Pulse,
+  Blast with Bomber, or Gemini with Medic. Each comes with five upgrade points and an arena.
+  All three face the same daily formations. Try the cores even if you haven't unlocked them yet.
+  Each kill scores 100 points, a power bank 150, a Starfall 300 and a parry 50.
+  Seven enemies get a gold ring for five seconds each. Destroy a marked enemy in time for Surge
+  charge and 200 extra points. The next consecutive mark pays 400 and each further one pays 600.
+  Missing a mark resets the bonus. Survive to record your score. During a retry, Pace shows how
+  far ahead or behind your best run with that kit you were at the last full second.
+  Scores of 5,000, 8,000 and 11,000 each earn a medal and 100 coins once per kit per UTC day.
+  Your all-time records and medal count persist. At 6, 24 and 60 medals you unlock the Sunstreak,
+  Nightfall and Corona trails in the Armory.
 
 - **Trickshot** is a puzzle mode: 24 stages in three chapters (First Light, Rift Geometry, The Spire), each a
   fixed board of crystals, walls and arena devices cleared with a few single-ball shots. Each shot has a
@@ -938,11 +984,8 @@ which is what lets those lines scale it.
 
 ## Roadmap ideas
 
-- Opt-in fast-forward while every ball is in flight (players praise it in ball launchers; never forced)
-- A "best shot" replay on Results: the path of the run's highest-hit shot as a ghost trail
-- Ball roles for multi-ball builds (Bomber, Collector, Healer balls)
-- Challenge Gauntlet and Build Trials modes (the director and seeded RNG already support fixed scenarios; the Gauntlet's
-  boss queue shows how a mode reshapes the director)
+- Additional specialist payloads, such as a Collector for distant pickups
+- New Challenge Gauntlet variants built around the boss queue
 - A void element and more arenas and bosses
 - Cosmetic impact effects and arena themes
 - Code signing for Windows and macOS installers, and Tauri's updater for desktop builds

@@ -2,6 +2,7 @@ import {
   applyBleed, applyChill, applyPoison, chainLightning, damageEnemy, densest, explode, meteor, nearestEnemy, randomElement,
   shardAt, sparkNearest, type HitInfo,
 } from './combat';
+import { Mark } from './highlight';
 import { phaseExitX, phaseY } from './physics';
 import { STAT_DEFAULTS } from './stats';
 import { DEFENSE_Y, type Ball, type Enemy, type Segment } from './types';
@@ -80,8 +81,10 @@ export const BEHAVIORS: Record<string, Behavior> = {
       if (b.phased || b.kind !== 'main') return false;
       b.phased = true;
       w.emit({ t: 'ring', x: b.x, y: b.y, r: 30, color: '#c77dff' });
+      b.flight?.record(w.time, b, Mark.Bank);
       b.x = phaseExitX(w, b.x, b.r);
       b.y = phaseY(b.r);
+      b.flight?.record(w.time, b, Mark.Jump);
       b.dy = Math.abs(b.dy);
       b.anchorX = b.x;
       b.anchorY = b.y;

@@ -1,5 +1,7 @@
 import { t } from '../i18n';
 import { analytics } from '../core/analytics';
+import { validHighlight } from '../sim/highlight';
+import { payloadReward, PAYLOAD_GOALS, payloadChoice } from '../data/payloads';
 import { dailyKey, hashString, Rng } from '../core/rng';
 import { ARENAS, ARENA_MAP, DIFFICULTIES, PACTS, PACT_MAP } from '../data/arenas';
 import { CORES, CORE_MAP, PARTS, PART_MAP, TRAILS } from '../data/balls';
@@ -334,6 +336,8 @@ export function runConfig(p: Profile, opts: { arena: string; difficulty: number;
     talents: normalizeTalents(p.talents, talentProgress(p).total, talentWins(p)),
     pool: upgradePool(p),
     flags,
+    reservePayload: !!l.reservePayload,
+    payload: p.tutorialDone && !opts.daily ? l.payload : 'none',
     trail: p.cosmetics.includes(l.trail) ? l.trail : 'classic',
     known: Object.fromEntries(Object.entries(p.discoveries).map(([k, v]) => [k, [...v]])),
     tutorial: !p.tutorialDone,
@@ -672,6 +676,7 @@ export const MIN_COUNTED_RUN = 90;
 
 export function applyRun(p: Profile, s: RunSummary, discoveries: { cat: DiscoveryCat; id: string }[], today = dailyKey(), now = new Date(), opts: { abandoned?: boolean } = {}): RunReport {
   // Starting a run and quitting at once must not tick "play N runs" contracts and achievements.
+  if (validHighlight(s.highlight) && s.highlight.hits > (p.bestShot?.hits ?? 0)) p.bestShot = s.highlight;
   const counted = s.victory || !opts.abandoned || s.time >= MIN_COUNTED_RUN;
   const arenasBefore = ARENAS.filter((a) => isArenaUnlocked(p, a.id)).map((a) => a.id);
   const diffBefore = maxDifficulty(p);
@@ -802,6 +807,17 @@ export function applyRun(p: Profile, s: RunSummary, discoveries: { cat: Discover
     const d = applyUnlock(p, u);
     if (d) unlocks.push(d);
   };
+
+  // Each specialist follows its own track. Credit only banks from the equipped run.
+  const payload = payloadChoice(s.payload);
+  if (counted && !s.daily && payload !== 'none' && s.payloadBanks && Number.isSafeInteger(s.payloadBanks) && s.payloadBanks > 0) {
+    const prior = p.payloadBanks[payload];
+    const total = p.payloadBanks[payload] += s.payloadBanks;
+    for (const at of PAYLOAD_GOALS) {
+      if (prior >= at || total < at) continue;
+      push(payloadReward(payload, at));
+    }
+  }
 
   // ---- mastery
   const before = masteryLevel(p.mastery[s.core] ?? 0);

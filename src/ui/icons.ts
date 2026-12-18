@@ -3,6 +3,9 @@
  * and inherit `currentColor`, so one icon serves every theme and state.
  */
 const STROKE: Record<string, string> = {
+  bomber: 'M10 6a8 8 0 1 0 8 8l-1-3 2-2-4-4-2 2Z M17 6l2-2 2 1 1-2 M6 13q0-3 3-3',
+  frost: 'M12 2v20M3.34 7l17.32 10M3.34 17l17.32-10M9 4l3 3 3-3M9 20l3-3 3 3M4 10l4-1-1-4M17 19l-1-4 4-1M4 14l4 1-1 4M17 5l-1 4 4 1',
+  medic: 'M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0M10 6h4v4h4v4h-4v4h-4v-4H6v-4h4Z',
   play: 'M8 5.5v13l10.5-6.5L8 5.5Z',
   pause: 'M8 5v14M16 5v14',
   back: 'M15 5 8 12l7 7',

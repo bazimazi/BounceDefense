@@ -21,6 +21,8 @@ const results = await Promise.allSettled(engines.map(async engine => {
   await run('contact-check', engine);
   await run('arcade-check', engine);
   await run('relay-check', engine);
+  await run('trial-check', engine);
+  await run('payload-check', engine);
   // Persian: the same layout audit right-to-left, then the language flow itself.
   await run('ui-audit', engine, { UI_LANG: 'fa' });
   await run('i18n-check', engine);

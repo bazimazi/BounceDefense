@@ -1,6 +1,7 @@
 import { t, type UiKey } from '../i18n';
 import { angleDiff, clamp, closestOnSegment, reflect, segmentsCross, type Vec2 } from '../core/math';
 import { ballHitEnemy, sparkNearest, weakPointAt } from './combat';
+import { Mark } from './highlight';
 import { RelayRun, touchesNode, type RelayNode } from './relay';
 import { isPickup, TrickshotRun, type Target } from './arcade';
 import {
@@ -187,6 +188,7 @@ function markHit(w: World, b: Ball, id: number): void {
 export function onWallBounce(w: World, b: Ball, x: number, y: number, nx: number, ny: number, kind: Segment['kind'] | 'bumper' | 'crate' | 'pylon'): void {
   const st = w.build.stats;
   const double = w.event?.id === 'double_bounce';
+  b.flight?.record(w.time, b, Mark.Bank);
   b.wallBounces += double ? 2 : 1;
   b.bounceChain++;
   b.pierceLeft = st.pierce;
@@ -378,8 +380,10 @@ function collideObstacles(w: World, b: Ball): void {
         if (inA || inB) {
           const [fx, fy, tx, ty] = inA ? [o.ax, o.ay, o.bx, o.by] : [o.bx, o.by, o.ax, o.ay];
           w.emit({ t: 'ring', x: fx, y: fy, r: 34, color: '#c77dff' });
+          b.flight?.record(w.time, b, Mark.Bank);
           b.x = tx + b.dx * 2;
           b.y = ty + b.dy * 2;
+          b.flight?.record(w.time, b, Mark.Jump);
           b.portalCd = 0.45;
           b.portalHops++;
           b.momentum += 2 * w.build.stats.momentumGain;
@@ -450,6 +454,7 @@ function collideEnemies(w: World, b: Ball): void {
     const blocked = shieldBlocks(e, ny);
     const bank = claimBank(w, b, e, blocked);
     if (blocked && !bank) {
+      b.flight?.record(w.time, b, Mark.Bank);
       bounceCircle(b, e.x, e.y, e.r);
       e.flash = 0.05;
       e.phase++; // shields crack after 3 blocks
@@ -464,6 +469,11 @@ function collideEnemies(w: World, b: Ball): void {
       return;
     }
     const passes = ballHitEnemy(w, b, e);
+    if (b.flight) {
+      b.flight.record(w.time, b, Mark.Hit);
+      if (!w.bestFlight || b.flight.hits > w.bestFlight.hits) w.bestFlight = b.flight;
+    }
+    if (b.payload) w.payload.impact(b, e);
     if (!passes) {
       if (b.dx * nx + b.dy * ny < 0) {
         reflect(b.dx, b.dy, nx, ny, rv);
@@ -582,6 +592,7 @@ function handleFloor(w: World, b: Ball): void {
   if (b.floorBounces > 0) {
     b.floorBounces--;
     b.y = FLOOR_Y - 0.5;
+    b.flight?.record(w.time, b, Mark.Bank);
     b.dy = -Math.abs(b.dy);
     w.emit({ t: 'wall', x: b.x, y: FLOOR_Y, nx: 0, ny: -1, color: '#7dff8a' });
     w.emit({ t: 'sfx', name: 'net' });
@@ -683,6 +694,7 @@ export function stepBall(w: World, b: Ball, dt: number): void {
     if (b.x < b.r - 2 || b.x > W - b.r + 2) b.x = clamp(b.x, b.r, W - b.r);
     if (b.y > FLOOR_Y) handleFloor(w, b);
   }
+  b.flight?.record(w.time, b);
   if (b.state === 'flight' && !b.dead) checkTrapped(w, b, dt);
 
   const tier = momentumTier(b.momentum);

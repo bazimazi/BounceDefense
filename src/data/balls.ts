@@ -275,6 +275,9 @@ export const TRAILS = [
   { id: 'trickster', name: 'Trickster', colors: ['#e9fffb', '#22d3c5'] },
   { id: 'kaleido', name: 'Kaleidoscope', colors: ['#fff0fa', '#7a5cff'] },
   { id: 'rampart', name: 'Rampart', colors: ['#fff6e0', '#e07a1f'] },
+  { id: 'firework', name: 'Firework', colors: ['#fff193', '#ff3375'] },
+  { id: 'rime', name: 'Rime', colors: ['#acfffa', '#7074ff'] },
+  { id: 'lifeline', name: 'Lifeline', colors: ['#daffad', '#00ce85'] },
   { id: 'stardust', name: 'Stardust', colors: ['#ffe7ab', '#36dacc'] },
   { id: 'eclipse', name: 'Eclipse', colors: ['#ffa873', '#5314a8'] },
   { id: 'ricochet', name: 'Ricochet', colors: ['#f2fffd', '#3fd9ff'] },
@@ -282,6 +285,9 @@ export const TRAILS = [
   { id: 'ion_wake', name: 'Ion Wake', colors: ['#9afff1', '#394aff'] },
   { id: 'equinox', name: 'Equinox', colors: ['#ffc97d', '#7041ff'] },
   { id: 'supernova', name: 'Supernova', colors: ['#ffdaff', '#ff5429'] },
+  { id: 'sunstreak', name: 'Sunstreak', colors: ['#fffbcc', '#ff871e'] },
+  { id: 'nightfall', name: 'Nightfall', colors: ['#9eadff', '#ae24b4'] },
+  { id: 'corona', name: 'Corona', colors: ['#ffdc52', '#00f0e0'] },
   { id: 'polaris', name: 'Polaris', colors: ['#fffbd1', '#00e4aa'] },
 ];
 

@@ -103,6 +103,11 @@ export function formatNum(n: number, dir: 'nearest' | 'down' | 'up' = 'nearest')
 }
 let GROUPED: Intl.NumberFormat | undefined;
 
+/** Keep precision near medal thresholds, where 10,950 and 11,000 earn different rewards. */
+export function formatScore(n: number): string {
+  return (GROUPED ??= new Intl.NumberFormat('en-US')).format(n);
+}
+
 /** A multiplier as `×1.23`, `×12.5` or `×1.2K`. */
 export function formatMult(x: number): string {
   return `×${x >= 1e4 ? formatNum(x) : x >= 100 ? Math.round(x).toString() : x >= 10 ? x.toFixed(1) : x.toFixed(2)}`;

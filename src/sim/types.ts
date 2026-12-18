@@ -34,6 +34,9 @@ export interface Ball {
   pierceLeft: number;
   dmgMult: number;
   powered: boolean;
+  /** Equipped specialty on this particular ball, spent on its first unblocked contact. */
+  payload?: import('../data/payloads').Payload;
+  flight?: import('./highlight').Flight;
   /** Shared by the main balls of one power volley, until each makes first contact. */
   bankBonus?: { claimed: boolean };
   /** Seconds to live for temporary balls; -1 for permanent. */

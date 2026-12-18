@@ -14,6 +14,8 @@ import type { Offer } from './sim/offers';
 import { DEFENSE_Y, LAUNCHER_X, LAUNCHER_Y, SIM_DT } from './sim/types';
 import { World, isArcadeMode, type RunMode } from './sim/world';
 import { RIFTS } from './data/rifts';
+import { trialConfig, type TrialChoice, type TrialId } from './sim/trial';
+import { applyTrial } from './meta/trial';
 import { RelayRun } from './sim/relay';
 import { arcadeRunConfig, type ArcadeKind } from './sim/arcade';
 import { CHAPTER_MAP, STAGE_MAP } from './data/trickshot';
@@ -38,6 +40,7 @@ export interface RunOptions {
   /** Trickshot stage id. */
   stage?: string;
   relayDay?: string;
+  trial?: TrialChoice;
 }
 
 /** Owns the app lifecycle: menus, runs, input, the frame loop, saving. */
@@ -150,7 +153,7 @@ export class Game {
 
   /** Keeps a won run in the save until it is claimed, so closing the app cannot lose it. */
   private storePending(w: World): void {
-    if (!w.victory || this.world !== w || w.arcade) return;
+    if (!w.victory || this.world !== w || w.arcade || w.trial) return;
     this.profile.pendingRun = { summary: w.summary(), discoveries: [...w.newDiscoveries], day: this.runDay };
     this.pendingAt = w.time;
     this.save();
@@ -181,7 +184,7 @@ export class Game {
     this.renderer.opts.damageNumbers = s.damageNumbers;
     this.renderer.opts.reduceFlashes = s.reduceFlashes;
     this.renderer.setGraphics(s.graphics);
-    this.renderer.opts.previewBounces = this.world?.arcade?.preview ?? this.previewBounces();
+    this.renderer.opts.previewBounces = this.world?.trial ? 2 : this.world?.arcade?.preview ?? this.previewBounces();
     const wantDebug = s.debug || new URLSearchParams(location.search).has('debug');
     if (wantDebug && !this.debugEl) {
       this.debugEl = createDebugPanel(this);
@@ -216,6 +219,7 @@ export class Game {
       this.ui.expeditionSheet();
       return;
     }
+    if (opts?.trial) { this.startTrial(opts.trial.id); return; }
     if (opts && isArcadeMode(opts.mode)) {
       this.startRun({ ...opts, pacts: [] });
       return;
@@ -282,10 +286,13 @@ export class Game {
     this.pendingAt = 0;
     const seed = opts.seed ?? (Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0;
     const l = this.profile.loadout;
-    const cfg = isArcadeMode(opts.mode) && this.profile.tutorialDone
+    const cfg = opts.trial && this.profile.tutorialDone ? trialConfig(opts.trial) : isArcadeMode(opts.mode) && this.profile.tutorialDone
       ? arcadeRunConfig(opts.mode, seed, { stage: opts.stage, relayDay: opts.relayDay, trail: this.profile.cosmetics.includes(l.trail) ? l.trail : 'classic' })
       : runConfig(this.profile, { ...opts, seed });
     this.world = new World(cfg);
+    if (this.world.trial && opts.trial?.day === this.profile.trials.day) {
+      this.world.trial.ghost = this.profile.trials.ghosts[opts.trial.id] ?? [];
+    }
     if (this.world.arcade instanceof RelayRun && opts.relayDay === this.profile.relay.day) {
       this.world.arcade.ghost = this.profile.relay.ghost;
     }
@@ -293,7 +300,7 @@ export class Game {
     this.renderer.reset();
     // Research bought since the last settings change (Extended Scope, Chronometry) applies from this run on.
     // Arcade boards set their own preview.
-    this.renderer.opts.previewBounces = this.world.arcade ? this.world.arcade.preview : this.previewBounces();
+    this.renderer.opts.previewBounces = this.world.trial ? 2 : this.world.arcade?.preview ?? this.previewBounces();
     this.renderer.siegeBest = this.profile.arcade.siegeBest;
     this.renderer.reboundBest = this.profile.arcade.reboundBest;
     this.mode = 'run';
@@ -307,14 +314,15 @@ export class Game {
     const tier = w.asc.size ? i18n('home.ascensionTag', { difficulty: w.diff.name, n: w.asc.size }) : w.diff.name;
     const diffName = w.gauntlet ? i18n('home.gauntletTag', { difficulty: tier }) : w.rift ? `${w.rift.icon} ${w.rift.name}` : tier;
     const stage = cfg.stage ? STAGE_MAP[cfg.stage] : undefined;
-    if (w.arcade?.kind === 'trickshot' && stage) w.banner(stage.name.toUpperCase(), CHAPTER_MAP[stage.chapter]?.color ?? '#7ef0d2', stage.tip);
+    if (w.trial) w.banner(i18n('trial.title'), '#ffdb77', i18n('trial.tip'));
+    else if (w.arcade?.kind === 'trickshot' && stage) w.banner(stage.name.toUpperCase(), CHAPTER_MAP[stage.chapter]?.color ?? '#7ef0d2', stage.tip);
     else if (w.arcade?.kind === 'relay') w.banner(i18n(opts.relayDay ? 'relay.name' : 'relay.remix'), '#ffd166', i18n('relay.tip'));
     else if (w.arcade?.kind === 'rebound') w.banner(i18n('arcade.rebound').toUpperCase(), '#7ef0d2', i18n('arcade.reboundTip'));
     else if (w.arcade) w.banner(i18n('arcade.siege').toUpperCase(), '#ffd166', i18n('arcade.siegeDesc'));
     else if (!cfg.tutorial) w.banner(w.arena.name.toUpperCase(), w.arena.theme.accent, cfg.expedition ? i18n('exp.leg', { n: cfg.expedition.leg }) : opts.daily ? i18n('fx.dailySub', { difficulty: w.diff.name }) : diffName);
     w.bus.on('levelUp', () => this.ui.levelUp(w));
     w.bus.on('over', ({ victory }) => {
-      if (w.arcade) this.finishRun();
+      if (w.arcade || w.trial) this.finishRun();
       else if (victory && !w.director.endless) {
         this.storePending(w);
         this.ui.victoryChoice(w);
@@ -368,6 +376,21 @@ export class Game {
     if (!w) return;
     if (w.arcade) {
       this.finishArcade(w, abandoned);
+      return;
+    }
+    if (w.trial) {
+      const result = w.trial.result();
+      const report = applyTrial(this.profile, result);
+      analytics.emit(result.survived ? 'RunCompleted' : 'RunFailed', {
+        arena: w.arena.id, difficulty: 0, time: result.time, level: 0, kills: result.kills, build: ['trial', result.id],
+      });
+      this.save();
+      this.world = null;
+      this.mode = 'menu';
+      this.paused = false;
+      this.newDemo();
+      this.haptic(result.survived ? 'victory' : abandoned ? 'select' : 'defeat');
+      this.ui.trialResults(result, report, abandoned);
       return;
     }
     const s = w.summary();
@@ -431,6 +454,10 @@ export class Game {
   shuffleRelay(): void {
     const seed = (Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0;
     this.startRun({ arena: 'proving', difficulty: 0, pacts: [], mode: 'relay', seed });
+  }
+
+  startTrial(id: TrialId): void {
+    this.startRun({ arena: 'proving', difficulty: 0, pacts: [], trial: { id, day: dailyKey() } });
   }
 
   /** Launch an arcade board with no upgrades. */
@@ -648,16 +675,24 @@ export class Game {
 
     if (!frozen) {
       this.acc += dt * ts;
-      let steps = 0;
+      let steps = 0, extra = 0;
       const cur = this.mode === 'run' ? this.world : this.demo;
+      const accelerate = this.mode === 'run' && this.profile.settings.fastFlight && this.slow.t <= 0 && this.timeScale === 1;
+      if (cur && (!accelerate || this.acc >= SIM_DT)) cur.fastFlight = false;
       while (cur && cur.state === 'playing' && this.acc >= SIM_DT && steps < 12) {
         cur.step(SIM_DT);
         this.acc -= SIM_DT;
         steps++;
+        // Never queue accelerated time. Recheck after each normal step to stop for a return or parry.
+        if (accelerate && steps < 12 && cur.canFastForward()) {
+          cur.step(SIM_DT);
+          cur.fastFlight = cur.canFastForward();
+          steps++; extra++;
+        }
       }
       if (steps >= 12 || cur?.state !== 'playing') this.acc = 0; // device too slow: slow the game rather than spiral
       if (cur) this.consumeFx(cur);
-      this.renderer.update(dt * ts);
+      this.renderer.update(dt * ts + extra * SIM_DT);
     }
 
     const drawW = this.mode === 'run' ? this.world : this.demo;

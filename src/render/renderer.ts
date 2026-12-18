@@ -1,5 +1,5 @@
 import { fontFamily, isRtl, localizeDigits, t } from '../i18n';
-import { TAU, clamp, easeOutBack, formatNum, formatTime } from '../core/math';
+import { TAU, clamp, easeOutBack, formatNum, formatScore, formatTime } from '../core/math';
 import { EVENT_MAP } from '../data/arenas';
 import { CORE_MAP } from '../data/balls';
 import { BOSS_MAP, ELITE_MAP } from '../data/enemies';
@@ -25,6 +25,7 @@ import { arc, contactShadow, drawBumper, drawPortal, drawRail, drawTurret } from
 import { PostFx } from './post';
 import { QualityGovernor, type GraphicsMode } from './quality';
 import { clearArcadeArt, drawArcadeBoard, drawBouncePips, drawRebound } from './arcade';
+import { PAYLOAD_COLOR, PAYLOAD_COOLDOWN, payloadRadius } from '../data/payloads';
 import { RelayRun, RELAY_MEDALS } from '../sim/relay';
 import { REBOUND, ReboundRun } from '../sim/rebound';
 import { SiegeRun, SIEGE, TrickshotRun } from '../sim/arcade';
@@ -1835,7 +1836,7 @@ export class Renderer {
     for (const e of w.enemies) {
       if (!e.alive || e.bounty <= 0) continue;
       const r = e.r + 11;
-      const frac = clamp(e.bounty / BOUNTY.time, 0, 1);
+      const frac = clamp(e.bounty / (w.trial?.markSeconds ?? BOUNTY.time), 0, 1);
       ctx.save(); ctx.translate(e.x, e.y);
       ctx.globalCompositeOperation = 'lighter';
       ctx.strokeStyle = '#ffd16655'; ctx.lineWidth = 6; arc(ctx, 0, 0, r); ctx.stroke();
@@ -1850,7 +1851,16 @@ export class Renderer {
       ctx.restore();
       ctx.save();
       ctx.font = `900 9px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#ffd166'; ctx.fillText(String(Math.ceil(e.bounty)), e.x, e.y - r - 16);
+      if (w.trial) {
+        const y = Math.min(790, e.y + r + 23);
+        ctx.font = `900 15px ${FONT}`;
+        ctx.fillStyle = '#071020';
+        roundRect(ctx, e.x - 37, y - 11, 74, 22, 7); ctx.fill();
+        ctx.fillStyle = frac < .3 ? '#ff9871' : '#ffde7d';
+        ctx.fillText('+' + formatNum(w.trial.prize) + '  ·  ' + formatNum(Math.ceil(e.bounty)), e.x, y, 68);
+      } else {
+        ctx.fillStyle = '#ffd166'; ctx.fillText(String(Math.ceil(e.bounty)), e.x, e.y - r - 16);
+      }
       ctx.restore();
     }
   }
@@ -2358,7 +2368,7 @@ export class Renderer {
     ctx.font = `800 ${Math.max(14, 9 / this.scale)}px ${FONT}`;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = color;
-    ctx.fillText(text, W / 2, H - 33, W - 220);
+    ctx.fillText(text, W / 2, H - (w.payload.kind === 'none' ? 33 : 13), W - 220);
     ctx.restore();
   }
 
@@ -2441,6 +2451,14 @@ export class Renderer {
         ctx.fillStyle = '#d5fff1'; ctx.fillRect(-4, -4, 8, 8);
         ctx.restore();
       }
+    }
+    if (res.enemy && res.contact !== 'shield' && w.payload.ready && (!w.cfg.reservePayload || powered) && w.payload.kind !== 'medic') {
+      ctx.save();
+      const ink = PAYLOAD_COLOR[w.payload.kind];
+      arc(ctx, res.enemy.x, res.enemy.y, payloadRadius(!!res.banked));
+      ctx.fillStyle = ink + '12'; ctx.fill();
+      ctx.setLineDash([5, 7]); ctx.strokeStyle = ink + 'bf'; ctx.lineWidth = 1.8; ctx.stroke();
+      ctx.restore();
     }
     if (res.mine) {
       arc(ctx, res.mine.x, res.mine.y, res.mine.r + 9);
@@ -2594,6 +2612,30 @@ export class Renderer {
       }
       ctx.restore();
     }
+    if (w.payload.kind !== 'none' && !w.aim.cancelAt && !(W * this.scale < 300 && innerWidth > innerHeight)) {
+      const ink = PAYLOAD_COLOR[w.payload.kind];
+      const left = w.payload.remaining;
+      const x = LAUNCHER_X, y = LAUNCHER_Y + 69;
+      ctx.save();
+      roundRect(ctx, x - 82, y - 13, 164, 26, 12);
+      ctx.fillStyle = '#06101eef'; ctx.fill(); ctx.strokeStyle = ink + '77'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = left ? '#c5d2e1' : ink;
+      const state = left ? formatNum(Math.ceil(left)) : t(w.cfg.reservePayload && !charged ? 'payload.gold' : 'payload.ready');
+      ctx.font = `800 ${Math.max(12, 9 / this.scale)}px ${FONT}`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(t(`payload.${w.payload.kind}`) + ' · ' + state, x, y, 144);
+      ctx.fillStyle = ink; ctx.fillRect(x - 64, y + 12, 128 * (1 - left / PAYLOAD_COOLDOWN), 2);
+      ctx.restore();
+    }
+    if (w.fastFlight && !w.aim.active) {
+      ctx.save();
+      const x = LAUNCHER_X - 107, y = LAUNCHER_Y;
+      roundRect(ctx, x - 29, y - 14, 58, 28, 10);
+      ctx.fillStyle = '#0d2634'; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = '#87ffde'; ctx.stroke();
+      ctx.font = `900 ${Math.max(15, 8 / this.scale)}px ${FONT}`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#87ffde';
+      ctx.fillText('2×', x, y, 47); ctx.restore();
+    }
     // Balls in hand: a row of lit cells under the turret.
     const total = w.maxBallsAllowed();
     for (let i = 0; i < total; i++) {
@@ -2616,7 +2658,7 @@ export class Renderer {
     const tier = b.kind === 'main' ? effectiveTier(w, b) : 0;
     const tierColor = MOMENTUM_COLORS[tier];
     const [c0, c1] = w.trailColors;
-    const main = evoColor ?? (b.powered ? '#ffe3a3' : tier > 0 ? tierColor : c1);
+    const main = b.payload ? PAYLOAD_COLOR[b.payload] : evoColor ?? (b.powered ? '#ffe3a3' : tier > 0 ? tierColor : c1);
     const tr = b.trail;
     const railgun = w.build.has('evo_railgun');
     const isMain = b.kind === 'main';
@@ -2681,6 +2723,15 @@ export class Renderer {
     ctx.strokeStyle = main; ctx.lineWidth = 1.2; ctx.globalAlpha = .7;
     arc(ctx, b.x, b.y, r * 1.02, Math.PI * .1, Math.PI * .9); ctx.stroke();
     ctx.restore();
+    if (b.payload && flying) {
+      ctx.save();
+      ctx.strokeStyle = main; ctx.lineWidth = 2.6;
+      for (let i = 0; i < 3; i++) {
+        const a = TAU * i / 3 + (this.reducedMotion?.matches ? 0 : this.time * 3);
+        arc(ctx, b.x, b.y, r + 8, a, a + 1.38); ctx.stroke();
+      }
+      ctx.restore();
+    }
     if (isMain) this.flare(b.x, b.y, r * (5 + tier), main, b.powered ? .7 : .45);
     if (tier > 0 || b.powered) {
       // Momentum halos: one orbiting arc per tier.
@@ -2937,7 +2988,7 @@ export class Renderer {
       if (hpFrac > .02) this.drawLight(16 + 186 * hpFrac, 35, 10, hpColor, .5);
       // Level badge and kills.
       ctx.font = `900 ${smallText(11)}px ${FONT}`;
-      const levelText = t('canvas.level', { n: String(w.level).padStart(2, '0') });
+      const levelText = w.trial ? t('trial.wave', { n: Math.min(3, 1 + Math.floor(w.time / 20)) }) : t('canvas.level', { n: String(w.level).padStart(2, '0') });
       const badgeW = Math.min(64, ctx.measureText(levelText).width + 16);
       ctx.fillStyle = '#ffd45126'; ctx.strokeStyle = '#ffd451aa'; ctx.lineWidth = 1;
       roundRect(ctx, 16, 46, badgeW, 19, 6); ctx.fill(); ctx.stroke();
@@ -2949,8 +3000,13 @@ export class Renderer {
       ctx.textAlign = 'center';
       ctx.fillStyle = '#fff';
       ctx.font = '700 23px Consolas, monospace';
-      ctx.fillText(formatTime(w.time), W / 2, 21, 116);
-      this.drawBossTrack(w, smallText);
+      ctx.fillText(formatTime(w.trial ? Math.ceil(w.trial.left) : w.time), W / 2, 21, 116);
+      if (w.trial) {
+        ctx.fillStyle = '#ffd166'; ctx.font = `900 ${smallText(19)}px ${FONT}`;
+        ctx.fillText(formatScore(w.trial.score), W / 2, 48, 112);
+        if (w.trial.delta !== null) ctx.fillStyle = w.trial.delta >= 0 ? '#83ffde' : '#ffab90';
+        ctx.font = `800 ${smallText(12)}px ${FONT}`; ctx.fillText(w.trial.paceLabel(), W / 2, 68, 106);
+      } else this.drawBossTrack(w, smallText);
       // combo
       if (w.combo.count >= 3) {
         const c = Math.floor(w.combo.count);
@@ -2977,7 +3033,7 @@ export class Renderer {
       // Build strip: every upgrade owned, at a glance, like a loadout bar.
       this.drawBuildStrip(w, 16, 77, Math.min(260, right - 170));
       // XP bar
-      const xpFrac = clamp(w.xp / w.xpNext, 0, 1);
+      const xpFrac = clamp(w.trial ? w.time / 60 : w.xp / w.xpNext, 0, 1);
       ctx.fillStyle = 'rgba(0,0,0,0.5)';
       ctx.fillRect(0, FIELD_TOP - 7, W, 6);
       const xp = ctx.createLinearGradient(0, 0, W, 0);
@@ -3020,7 +3076,7 @@ export class Renderer {
       ctx.fillStyle = w.isPowerWindow() || (circuit.overdrive > 0 && !aiming) ? '#ffe3a3' : '#a9c0d3';
       ctx.fillText(aiming && !w.canAimShot() ? t('canvas.holdStream') : w.isPowerWindow() ? t('canvas.releasePower') : aiming ?
         w.aim.holdTime < POWER_START ? t('canvas.holdGold') : w.aim.streamed ? t('canvas.stream') : t('canvas.releaseNormal') :
-        t('canvas.overdriveBonus'), W / 2, H - 33, W - 180);
+        t('canvas.overdriveBonus'), W / 2, H - (w.payload.kind === 'none' ? 33 : 13), W - 180);
     }
     // boss bar
     if (w.director.bossActive) {
