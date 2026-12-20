@@ -19,6 +19,8 @@ export interface OfferContext {
   banished: ReadonlySet<string>;
   /** Fate Weaving: at least one rare or better card in every draft. */
   guaranteeRare?: boolean;
+  /** A Codex target influences the next draw, never the cards already dealt. */
+  focus?: string;
   count: number;
   /** 0-based index of this level-up in the run. */
   levelIndex: number;
@@ -46,6 +48,22 @@ export function isOfferable(id: string, ctx: OfferContext): boolean {
   return true;
 }
 
+export function availablePlans(ctx: OfferContext): string[] {
+  const b = ctx.build;
+  const slots = (ctx.slots ?? MAX_DISTINCT_UPGRADES) - b.upgrades.size;
+  return EVOLUTIONS.filter(evo => {
+    if (b.evolutions.has(evo.id)) return false;
+    let missing = 0;
+    for (const r of evo.recipe) {
+      const need = b.recipeLevel(r.level);
+      if (b.level(r.id) >= need) continue;
+      if (!isOfferable(r.id, ctx) || b.maxLevel(r.id) < need) return false;
+      if (!b.level(r.id) && ++missing > slots) return false;
+    }
+    return true;
+  }).map(e => e.id);
+}
+
 export function upgradeWeight(id: string, ctx: OfferContext): number {
   const def = UPGRADE_MAP[id];
   const b = ctx.build;
@@ -61,6 +79,7 @@ export function upgradeWeight(id: string, ctx: OfferContext): number {
   for (const evoId of b.eligibleEvolutionsPartial()) {
     if (EVOLUTION_MAP[evoId].recipe.some((r) => r.id === id)) w *= 2;
   }
+  if (ctx.focus && EVOLUTION_MAP[ctx.focus]?.recipe.some(r => r.id === id && b.level(id) < b.recipeLevel(r.level))) w *= 3;
   // First picks: teach the fun stuff first.
   if (ctx.levelIndex < 2) {
     if (def.category === 'utility' || def.category === 'defense') w *= 0.15;

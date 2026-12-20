@@ -2,7 +2,8 @@
  * Procedural line and glyph icons. They render identically on every platform, unlike emoji,
  * and inherit `currentColor`, so one icon serves every theme and state.
  */
-const STROKE: Record<string, string> = {
+const STROKE = {
+  shield: 'M12 2.5 20 6v5c0 5-3.5 8.5-8 10.5C7.5 19.5 4 16 4 11V6Z M13 6l-3 5h4l-3 6',
   bomber: 'M10 6a8 8 0 1 0 8 8l-1-3 2-2-4-4-2 2Z M17 6l2-2 2 1 1-2 M6 13q0-3 3-3',
   frost: 'M12 2v20M3.34 7l17.32 10M3.34 17l17.32-10M9 4l3 3 3-3M9 20l3-3 3 3M4 10l4-1-1-4M17 19l-1-4 4-1M4 14l4 1-1 4M17 5l-1 4 4 1',
   medic: 'M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0M10 6h4v4h4v4h-4v4h-4v-4H6v-4h4Z',
@@ -57,7 +58,7 @@ const STROKE: Record<string, string> = {
 };
 
 /** Solid currency glyphs: legible at 14px and on gold or dark buttons alike. */
-const FILLED: Record<string, string> = {
+const FILLED = {
   coin: '<circle cx="12" cy="12" r="9.5" fill="#ffd451"/><circle cx="12" cy="12" r="9.5" fill="none" stroke="#a8650f" stroke-width="1.4"/><circle cx="12" cy="12" r="6.2" fill="none" stroke="#c98012" stroke-width="1.4"/><path d="M10.2 9.2h2.9a1.7 1.7 0 0 1 0 3.4h-2.4m0-3.4v5.6h3a1.6 1.6 0 0 0 0-3.2" fill="none" stroke="#8a4f06" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
   gem: '<path d="M12 2.5 20.5 9 12 21.5 3.5 9 12 2.5Z" fill="#ff7ad9"/><path d="M12 2.5 20.5 9 12 21.5 3.5 9 12 2.5Z" fill="none" stroke="#9c2f80" stroke-width="1.2" stroke-linejoin="round"/><path d="M3.5 9h17M12 2.5 8.5 9 12 21.5 15.5 9 12 2.5" fill="none" stroke="#ffd2f2" stroke-width=".9" stroke-linejoin="round" opacity=".8"/>',
   aether: '<path d="M12 2 14.2 9.8 22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2L12 2Z" fill="#b78bff"/><path d="M12 2 14.2 9.8 22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2L12 2Z" fill="none" stroke="#5a2fb0" stroke-width="1.2" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.6" fill="#f3e9ff"/>',
@@ -65,6 +66,8 @@ const FILLED: Record<string, string> = {
 };
 
 export type IconName = keyof typeof STROKE | keyof typeof FILLED;
+
+function isFilled(name: IconName): name is keyof typeof FILLED { return name in FILLED; }
 
 const NS = 'http://www.w3.org/2000/svg';
 
@@ -74,7 +77,7 @@ export function icon(name: IconName, cls = ''): SVGSVGElement {
   svg.setAttribute('aria-hidden', 'true');
   svg.setAttribute('focusable', 'false');
   svg.setAttribute('class', `icon icon-${name} ${cls}`.trim());
-  if (name in FILLED) {
+  if (isFilled(name)) {
     svg.innerHTML = FILLED[name];
     return svg;
   }

@@ -1,3 +1,5 @@
+import { restoreCareer } from './career';
+import { restorePaths } from './paths';
 import { awardTrialTrails, cleanTrials, emptyTrials } from './trial';
 import { validHighlight } from '../sim/highlight';
 import { PAYLOADS, payloadChoice } from '../data/payloads';
@@ -57,6 +59,8 @@ export function defaultProfile(): Profile {
     daily: { day: '', claimed: false, best: 0, runs: 0 },
     unlockedRelics: [],
     ascension: 0,
+    tour: { laps: 0, stamps: {} }, legendSpent: 0, rally: {},
+    paths: {},
     rankXp: 0,
     contracts: { day: '', daily: [], week: '', weekly: null },
     awakening: {},
@@ -133,8 +137,10 @@ export function migrate(raw: unknown): Profile {
   if (!isLanguage(p.settings.language)) p.settings.language = DEFAULT_LANGUAGE;
   if (!['auto', 'high', 'balanced', 'low'].includes(p.settings.graphics)) p.settings.graphics = 'auto';
   p.version = SAVE_VERSION;
+  restoreCareer(p);
   p.talents = normalizeTalents(p.talents, talentProgress(p).total, talentWins(p));
   if (!p.unlockedCores.includes('striker')) p.unlockedCores.unshift('striker');
+  if (!Object.prototype.hasOwnProperty.call(CORE_MAP, p.loadout.core) || !p.unlockedCores.includes(p.loadout.core)) p.loadout.core = 'striker';
   if (!p.cosmetics.includes('classic')) p.cosmetics.unshift('classic');
   // Mastery 4 pays the core's own trail; saves from before some cores had one of their own receive it now.
   for (const [core, trail] of Object.entries(MASTERY_TRAIL)) {
@@ -188,6 +194,7 @@ export function migrate(raw: unknown): Profile {
   p.arcade.runs = whole(p.arcade.runs, 0);
   p.arcade.milestones = p.arcade.milestones.filter((id) => typeof id === 'string');
   p.arcade.perfect = p.arcade.perfect.filter((n) => Number.isInteger(n));
+  restorePaths(p);
   restoreExpeditions(p);
   return p;
 }
@@ -197,46 +204,46 @@ export interface KeyValueStore {
   setItem(key: string, value: string): void;
 }
 
-/** True when this store already holds a save, i.e. this is not the first launch. */
+const BACKUP_KEY = SAVE_KEY + '-backup';
+
 export function hasSave(store: KeyValueStore | undefined): boolean {
-  try { return !!store?.getItem(SAVE_KEY); } catch { return false; }
+  try { return !!(store?.getItem(SAVE_KEY) || store?.getItem(BACKUP_KEY)); } catch { return false; }
+}
+
+function readSave(raw: string | null): Record<string, unknown> | null {
+  if (!raw) return null;
+  const data: unknown = JSON.parse(raw);
+  return isObj(data) && Object.keys(data).length ? data : null;
 }
 
 export function loadProfile(store: KeyValueStore | undefined): Profile {
-  if (!store) return defaultProfile();
-  try {
-    const raw = store.getItem(SAVE_KEY);
-    if (!raw) return defaultProfile();
-    return migrate(JSON.parse(raw));
-  } catch {
-    // Corrupted save: try the backup before giving up.
+  if (store) for (const key of [SAVE_KEY, BACKUP_KEY]) {
     try {
-      const bak = store.getItem(SAVE_KEY + '-backup');
-      if (bak) return migrate(JSON.parse(bak));
-    } catch {
-      /* ignore */
-    }
-    return defaultProfile();
+      const data = readSave(store.getItem(key));
+      if (data) return migrate(data);
+    } catch { /* One unreadable slot should not hide the other. */ }
   }
+  return defaultProfile();
 }
 
-export function saveProfile(store: KeyValueStore | undefined, p: Profile): void {
-  if (!store) return;
+export function saveProfile(store: KeyValueStore | undefined, p: Profile): boolean {
+  if (!store) return false;
+  let previous: string | null = null;
+  try { previous = store.getItem(SAVE_KEY); } catch { /* A write can still succeed. */ }
   try {
-    const prev = store.getItem(SAVE_KEY);
-    if (prev) store.setItem(SAVE_KEY + '-backup', prev);
+    // Replace the primary atomically before allocating any space to a backup.
     store.setItem(SAVE_KEY, JSON.stringify(p));
-  } catch {
-    /* storage full / unavailable: progression stays in memory for this session */
-  }
+  } catch { return false; }
+  try {
+    if (previous && readSave(previous)) store.setItem(BACKUP_KEY, previous);
+  } catch { /* Keep the last readable backup after recovery or a quota failure. */ }
+  return true;
 }
 
 export function safeLocalStorage(): KeyValueStore | undefined {
   try {
-    const s = globalThis.localStorage;
-    s.setItem('__t', '1');
-    s.removeItem('__t');
-    return s;
+    // A full store is still readable. Report actual save failures to the player.
+    return globalThis.localStorage;
   } catch {
     return undefined;
   }

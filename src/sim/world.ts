@@ -24,7 +24,7 @@ import { Build, buildName } from './build';
 import { applyChill, applyPoison, chainLightning, damageEnemy, densest, explode, meteor, nearestEnemy, sparkNearest } from './combat';
 import { Director, FURY } from './director';
 import { updateEnemy } from './enemies';
-import { MAX_DISTINCT_UPGRADES, makeOffers, type Offer } from './offers';
+import { MAX_DISTINCT_UPGRADES, availablePlans, makeOffers, type Offer, type OfferContext } from './offers';
 import { RIFTS, riftAt, sigilTotals, type RiftDef } from '../data/rifts';
 import { sendHome, stepBall } from './physics';
 import { createArcade, type Arcade, type ArcadeKind } from './arcade';
@@ -52,6 +52,8 @@ const alive = (item: { alive: boolean }) => item.alive;
 const activeBall = (ball: Ball) => !ball.dead;
 
 export interface RunConfig {
+  rally?: boolean;
+  technique?: import('../meta/paths').Technique;
   trial?: TrialChoice;
   seed: number;
   arena: string;
@@ -277,6 +279,9 @@ export class World {
   savedMomentum: number[] = [];
   fx: Fx[] = [];
 
+  private hullLog = [100];
+  private nextHullSample = 1;
+  private lastStand?: RunSummary['lastStand'];
   hp = 100;
   maxHp = 100;
   /** The number of the kill whose onKill hooks are running (every-Nth-kill effects read it). */
@@ -289,6 +294,7 @@ export class World {
   offers: Offer[] = [];
   rerolls = 0;
   banishes = 0;
+  evolutionFocus?: string;
   banished = new Set<string>();
   /** Balls granted by `BALL_MILESTONES` so far. */
   milestoneBalls = 0;
@@ -303,6 +309,8 @@ export class World {
   powerQueue = 0;
   private powerVolley?: Ball['bankBonus'];
   powerBanks = 0;
+  redirects = 0;
+  redirectReadyAt = 0;
   recallCooldown = 0;
   powerShots = 0;
   recalls = 0;
@@ -509,6 +517,7 @@ export class World {
     this.resonance = new ResonanceCircuit(this);
     this.director = new Director(this);
     this.discover('arenas', this.arena.id);
+    if (cfg.rally) this.pendingLevels++;
     if (ws('head_start') > 0) this.pendingLevels++;
     if (ws('head_start') > 0) this.pendingLevels += ws('bp_launch');
     if (!cfg.tutorial) this.pendingLevels += this.sigils.picks;
@@ -836,7 +845,7 @@ export class World {
   }
 
   // ------------------------------------------------------------------ player
-  hurt(dmg: number, x: number): void {
+  hurt(dmg: number, x: number, source = 'breach'): void {
     // Nothing reaches the line once the run is decided: the victory slow-motion must not spend saves or empty the hull.
     if (this.state === 'over' || this.endTimer >= 0 || this.time < this.invulnUntil) return;
     const st = this.build.stats;
@@ -859,7 +868,7 @@ export class World {
     if (this.talents.last_bastion && this.hp <= this.maxHp * 0.35) amount *= 0.75;
     if (st.comboGuard > 0 && this.combo.count >= 30) amount *= 1 - Math.min(0.6, st.comboGuard);
     this.emit({ t: 'shake', amt: Math.min(14, 4 + amount * 0.4) });
-    this.loseHull(amount, x);
+    this.loseHull(amount, x, source);
   }
 
   /**
@@ -869,7 +878,7 @@ export class World {
   erode(amount: number): void {
     if (this.state === 'over' || this.endTimer >= 0 || this.time < this.invulnUntil) return;
     this.emit({ t: 'shake', amt: 3 });
-    this.loseHull(amount, LAUNCHER_X);
+    this.loseHull(amount, LAUNCHER_X, 'fury');
   }
 
   /** Seconds a boss may stand before its Fury (0: never). Apex bosses get longer; the Sigil of Patience adds time. */
@@ -880,7 +889,8 @@ export class World {
   }
 
   /** Takes hull away and runs the once-per-run saves (Phoenix, Unbreakable, Second Wind, Cryostasis). */
-  private loseHull(amount: number, x: number): void {
+  private loseHull(amount: number, x: number, source: string): void {
+    const before = this.hp;
     const st = this.build.stats;
     this.hp -= amount;
     this.run.damageTaken += amount;
@@ -937,6 +947,10 @@ export class World {
     }
     if (this.hp <= 0) {
       this.hp = 0;
+      if (!this.trial) this.lastStand = {
+        source, time: this.time, before: Math.ceil(before), damage: Math.ceil(amount),
+        hull: [...this.hullLog, 0], tutorial: !!this.cfg.tutorial,
+      };
       this.finish(false);
     }
   }
@@ -1062,6 +1076,55 @@ export class World {
     return this.hand > 0 || (!this.arcade && this.balls.some(b => !b.dead && b.kind === 'main' && b.state === 'returning'));
   }
 
+  /** Quick taps may steer one live ball only while the launcher and return queue are empty. */
+  canRedirect(): boolean {
+    return !this.arcade && !this.trial && this.state === 'playing' && this.endTimer < 0 &&
+      this.time >= this.redirectReadyAt && this.time - this.lastLaunchAt >= .25 &&
+      !this.launchQueue && !this.canAimShot() && this.balls.some(b => b.kind === 'main' && b.state === 'flight' && !b.dead);
+  }
+
+  redirect(x: number, y: number): boolean {
+    if (!this.canRedirect() || !(x >= 0 && x <= W && y >= FIELD_TOP && y <= DEFENSE_Y)) return false;
+    let ball: Ball | undefined;
+    let distance = Infinity;
+    for (const b of this.balls) {
+      if (b.dead || b.kind !== 'main' || b.state !== 'flight') continue;
+      const d = Math.hypot(x - b.x, y - b.y);
+      if (d < distance) { distance = d; ball = b; }
+    }
+    if (!ball || distance < ball.r + 8) return false;
+    // Keep velocity magnitude, momentum, contact history and the current flight's payload.
+    if (this.cfg.technique === 'echo') {
+      const echo = this.spawnBall('clone', ball.x, ball.y, ball.dx, ball.dy, ball);
+      if (echo) {
+        echo.life = 3;
+        echo.powered = false;
+        echo.pulse = 1;
+      }
+    }
+    ball.dx = (x - ball.x) / distance;
+    ball.dy = (y - ball.y) / distance;
+    ball.pulse = 1;
+    this.redirectReadyAt = this.time + 9;
+    this.redirects++;
+    const color = '#6effeb';
+    this.emit({ t: 'ring', x: ball.x, y: ball.y, r: 54, color, dur: .31 });
+    this.emit({ t: 'ring', x, y, r: 25, color, dur: .25 });
+    const length = Math.min(94, distance);
+    this.emit({ t: 'beam', x0: ball.x, y0: ball.y, x1: ball.x + ball.dx * length, y1: ball.y + ball.dy * length, color });
+    this.emit({ t: 'sfx', name: 'redirect' });
+    return true;
+  }
+
+  redirectThreat(): boolean {
+    if (!this.canRedirect() || this.aim.active) return false;
+    let target: Enemy | undefined;
+    for (const e of this.enemies) {
+      if (e.alive && !e.phased && e.y >= FIELD_TOP && e.y <= DEFENSE_Y && (!target || e.y > target.y)) target = e;
+    }
+    return !!target && this.redirect(target.x, target.y);
+  }
+
   isPowerWindow(): boolean {
     return !this.arcade && this.aim.active && !this.aim.cancelAt && !this.aim.streamed &&
       this.aim.holdTime >= POWER_START && this.aim.holdTime <= POWER_END && this.canAimShot();
@@ -1166,6 +1229,12 @@ export class World {
     if (!this.canSurge()) return;
     this.surge.charge = 0;
     this.surgeBurst(this.build.stats.surgeDuration);
+    if (this.cfg.technique === 'nova') {
+      for (const dx of [-.65, 0, .65]) {
+        const shot = this.spawnBall('frenzy', LAUNCHER_X, LAUNCHER_Y - 16, dx, -1);
+        if (shot) { shot.life = 5; shot.pulse = 1; }
+      }
+    }
   }
 
   /** The Surge itself: a damage and speed window opened by a blast from every ball in flight. */
@@ -1202,16 +1271,34 @@ export class World {
   }
 
   // ------------------------------------------------------------------ level ups
-  openLevelUp(): void {
+  private draftContext(): OfferContext {
     // Pacts make some upgrades inert; never offer a card that cannot do anything.
     const inert = [...(this.loneBall ? ['extra_ball'] : []), ...(this.noHeal ? ['vampiric', 'regen'] : [])];
     const wide = (this.cfg.workshop.bp_wide_draft ?? 0) > 0 ? 1 : 0;
     const narrow = this.pacts.has('narrowFate') ? 1 : 0;
     const count = Math.max(2, Math.min(MAX_DRAFT_CARDS, (this.flags.has('fourth_card') ? 4 : 3) + wide + (this.build.has('relic_chaos_die') ? 1 : 0)) - narrow);
-    this.offers = makeOffers({
+    return {
       build: this.build, rng: this.rng, pool: this.pool, banished: inert.length ? new Set([...this.banished, ...inert]) : this.banished, slots: MAX_DISTINCT_UPGRADES + this.sigils.slots,
       count, levelIndex: this.levelUps, noHeal: this.noHeal, guaranteeRare: this.flags.has('fate'),
-    });
+    };
+  }
+
+  plans(): string[] {
+    return this.flags.has('codex') ? availablePlans(this.draftContext()) : [];
+  }
+
+  focusEvolution(id?: string): boolean {
+    if (this.state !== 'levelup' || this.draft !== 'upgrade' || !this.flags.has('codex')) return false;
+    if (id !== undefined && !this.plans().includes(id)) return false;
+    this.evolutionFocus = id;
+    return true;
+  }
+
+  openLevelUp(): void {
+    const ctx = this.draftContext();
+    if (this.evolutionFocus && !availablePlans(ctx).includes(this.evolutionFocus)) this.evolutionFocus = undefined;
+    ctx.focus = this.evolutionFocus;
+    this.offers = makeOffers(ctx);
     this.draft = 'upgrade';
     this.state = 'levelup';
     // A finished build (every slot maxed) leaves only Repair and Salvage: that is no decision, so take the
@@ -1286,6 +1373,7 @@ export class World {
     } else {
       this.run.coinsCollected += relicDraft ? 60 : 25;
     }
+    if (this.evolutionFocus && !this.plans().includes(this.evolutionFocus)) this.evolutionFocus = undefined;
     // stat side-effects
     const st = this.build.stats;
     if (st.maxHp > prevMaxHp) this.hp += st.maxHp - prevMaxHp;
@@ -1382,8 +1470,11 @@ export class World {
     }
     // Level-ups pause the arena behind their cards; announce milestones once it is visible again.
     if (this.milestoneNews.length) for (const announce of this.milestoneNews.splice(0)) announce();
-    this.time += dt;
-    if (this.director.endless) this.endlessTime += dt;
+    // Defeat effects can finish playing without adding survival time or posthumous rewards.
+    if (!this.lastStand) {
+      this.time += dt;
+      if (this.director.endless) this.endlessTime += dt;
+    }
     this.explosionsThisStep = 0;
     if (this.timeStop > 0) this.timeStop -= dt;
     const st = this.build.stats;
@@ -1396,7 +1487,7 @@ export class World {
         this.bus.emit('over', { victory: this.victory });
         return;
       }
-      if (this.trial) return;
+      if (this.trial || this.lastStand) return;
     }
 
     this.healBudget = Math.min(this.healBudget + dt * (this.build.has('evo_blood') ? 16 : 8), 20);
@@ -1500,6 +1591,11 @@ export class World {
     this.updateObstacles(dt);
     this.updatePickups(dt);
     for (const [bh, p] of this.bh) bh.onTick?.(this, dt, p);
+    if (!this.trial && this.endTimer < 0 && this.time + 1e-8 >= this.nextHullSample) {
+      this.hullLog.push(clamp(Math.round(100 * this.hp / this.maxHp), 0, 100));
+      if (this.hullLog.length > 30) this.hullLog.shift();
+      this.nextHullSample++;
+    }
     this.trial?.sample();
     if (this.trial && this.endTimer < 0 && this.trial.left < 1e-8) {
       this.finish(true);
@@ -1619,7 +1715,7 @@ export class World {
       if (p.x < p.r || p.x > W - p.r) p.vx = -p.vx;
       if (p.y >= DEFENSE_Y) {
         p.alive = false;
-        this.hurt(p.dmg, p.x);
+        this.hurt(p.dmg, p.x, 'projectile');
         this.emit({ t: 'explosion', x: p.x, y: DEFENSE_Y, r: 30, color: p.color });
       }
     }
@@ -1883,7 +1979,8 @@ export class World {
       damageDealt: r.damageDealt, damageTaken: r.damageTaken, healed: r.healed, bestCombo: r.bestCombo,
       ...(this.payload.kind !== 'none' ? { payload: this.payload.kind, payloadHits: this.payload.hits, payloadBanks: this.payload.banks } : {}),
       highlight: this.bestFlight?.clip(this.cfg.core, this.arena.id),
-      powerShots: this.powerShots, powerBanks: this.powerBanks, starfalls: this.resonance.completed, recalls: this.recalls, parried: this.parried,
+      lastStand: this.lastStand,
+      redirects: this.redirects, powerShots: this.powerShots, powerBanks: this.powerBanks, starfalls: this.resonance.completed, recalls: this.recalls, parried: this.parried,
       maxWallChain: r.maxWallChain, maxBounceChain: r.maxBounceChain, maxBallsInFlight: r.maxBallsInFlight,
       maxBallsOwned: r.maxBallsOwned, maxMomentumTier: r.maxMomentumTier, fireKills: r.fireKills,
       lightningKills: r.lightningKills, explosionKills: r.explosionKills, bleedKills: r.bleedKills,

@@ -148,6 +148,47 @@ describe('save system', () => {
     expect(loadProfile(store).coins).toBe(77);
   });
 
+  it('preserves a readable backup when the primary is corrupt or missing', () => {
+    const store = memStore();
+    const backup = SAVE_KEY + '-backup';
+    const p = defaultProfile();
+    p.coins = 92;
+    store.data[backup] = JSON.stringify(p);
+    for (const bad of ['{broken', 'null', '[]', '{}', '']) {
+      store.data[SAVE_KEY] = bad;
+      const recovered = loadProfile(store);
+      expect(recovered.coins).toBe(92);
+      recovered.coins++;
+      expect(saveProfile(store, recovered)).toBe(true);
+      expect(JSON.parse(store.data[backup]).coins).toBe(92);
+    }
+    delete store.data[SAVE_KEY];
+    expect(loadProfile(store).coins).toBe(92);
+  });
+
+  it('saves even if only the backup exceeds quota and reports primary failures', () => {
+    const store = memStore();
+    const p = defaultProfile();
+    saveProfile(store, p);
+    const set = store.setItem.bind(store);
+    store.setItem = (key, value) => {
+      if (key !== SAVE_KEY) throw new Error('full');
+      set(key, value);
+    };
+    p.coins = 890;
+    expect(saveProfile(store, p)).toBe(true);
+    store.setItem = () => { throw new Error('full'); };
+    p.coins++;
+    expect(saveProfile(store, p)).toBe(false);
+    expect(loadProfile(store).coins).toBe(890);
+    expect(saveProfile(undefined, p)).toBe(false);
+  });
+
+  it('repairs invalid core references before starting a preview', () => {
+    expect(migrate({ loadout: { core: 'obsolete' } }).loadout.core).toBe('striker');
+    expect(migrate({ loadout: { core: 'pyro' }, unlockedCores: ['pyro'] }).loadout.core).toBe('pyro');
+  });
+
   it('never throws on garbage', () => {
     expect(migrate(null).coins).toBe(0);
     expect(migrate('nope').version).toBe(defaultProfile().version);

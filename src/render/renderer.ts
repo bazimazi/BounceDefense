@@ -3078,6 +3078,15 @@ export class Renderer {
         w.aim.holdTime < POWER_START ? t('canvas.holdGold') : w.aim.streamed ? t('canvas.stream') : t('canvas.releaseNormal') :
         t('canvas.overdriveBonus'), W / 2, H - (w.payload.kind === 'none' ? 33 : 13), W - 180);
     }
+    if (!aiming && !w.hand && !w.aim.preview && !w.canAimShot() && circuit.overdrive <= 0 &&
+        w.endTimer < 0 && (w.canRedirect() || w.redirectReadyAt > w.time)) {
+      const remaining = Math.ceil(w.redirectReadyAt - w.time);
+      ctx.textAlign = 'center';
+      ctx.font = `900 ${smallText(14)}px ${FONT}`;
+      ctx.fillStyle = remaining > 0 ? '#b5c7dd' : '#73ffe2';
+      ctx.fillText(remaining > 0 ? t('hud.redirectWait', { n: remaining }) : t('hud.redirect'),
+        W / 2, H - (w.payload.kind === 'none' ? 32 : 12), W - 205);
+    }
     // boss bar
     if (w.director.bossActive) {
       const bosses = w.enemies.filter((e) => e.alive && e.boss);

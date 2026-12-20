@@ -1,10 +1,14 @@
+import { legend, redeemLegend, tourBonus, tourTier } from '../meta/career';
+import { legendCard, legendPanel, tourLink, tourPanel } from './career';
+import { pathLink, pathPanel } from './paths';
+import { equipTechnique, pathCount } from '../meta/paths';
 import { TRIAL_IDS, RIGS, type TrialId, type TrialResult } from '../sim/trial';
 import { TRIAL_MEDALS, TRIAL_TRAILS, type TrialReport } from '../meta/trial';
 import { formatMult, formatNum, formatScore, formatTime } from '../core/math';
 import { dailySeed } from '../core/rng';
 import { ARENAS, ARENA_MAP, DIFFICULTIES, EVENT_MAP, PACTS, PACT_MAP } from '../data/arenas';
 import { CORES, CORE_MAP, PART_MAP, TRAILS } from '../data/balls';
-import { ALL_BOSSES, BOSSES, BOSS_MAP, CODEX_ENEMIES } from '../data/enemies';
+import { ALL_BOSSES, BOSSES, BOSS_MAP, CODEX_ENEMIES, ENEMY_MAP } from '../data/enemies';
 import {
   ACHIEVEMENTS, ALL_WORKSHOP, BLUEPRINTS, CHALLENGES, OVERDRIVE, OVERDRIVE_MAX, OVERDRIVE_PER_TIER, REFITS, REFIT_MASTERY_STEP, RESEARCH, WORKSHOP,
   WORKSHOP_MAP, masteryLevel, masteryRewards, rankLevel, rankRewards, type WorkshopDef,
@@ -41,7 +45,7 @@ import type { DiscoveryCat, RunSetup, RunSummary } from '../meta/types';
 
 type SetupMode = RunSetup['mode'];
 import { createArenaSurface } from '../render/arena';
-import { feedsEvolutions, previewSynergies, type Offer } from '../sim/offers';
+import { MAX_DISTINCT_UPGRADES, feedsEvolutions, previewSynergies, type Offer } from '../sim/offers';
 import { STAT_FORMATS, statLabel, type StatKey } from '../sim/stats';
 import { FIELD_TOP } from '../sim/types';
 import type { RunMode, World } from '../sim/world';
@@ -184,8 +188,10 @@ export class UI {
     return !this.screenEl && !this.overlay;
   }
 
+  private watching = false;
+
   get demoVisible(): boolean {
-    return this.screenEl?.dataset.tab === 'battle' && !this.overlay;
+    return this.watching && this.screenEl?.dataset.tab === 'battle' && !this.overlay;
   }
 
   private click(): void {
@@ -338,7 +344,7 @@ export class UI {
       forge: this.workshopReady() || RESEARCH.some(r => canResearch(p, r.id)) || talentPoints > 0,
       battle: false,
       codex: false,
-      goals: false,
+      goals: !!legend(p)?.ready,
     };
   }
 
@@ -449,6 +455,12 @@ export class UI {
     cancelWithin(this.overlay);
     this.overlay?.remove();
     this.overlay = el; el.dataset.view = key;
+    if (key === 'upgrade' || key === 'relic') {
+      el.querySelectorAll<HTMLButtonElement>('.offer').forEach((btn, i) => {
+        btn.setAttribute('aria-keyshortcuts', String(i + 1));
+        btn.querySelector('.oicon')?.append(h('kbd', { 'aria-hidden': 'true' }, i + 1));
+      });
+    }
     this.root.append(el);
     if (same) return;
     const panel = el.querySelector<HTMLElement>('.sheet, .modal') ?? el;
@@ -497,9 +509,22 @@ export class UI {
     // English splits the logo over two lines; a one-word brand (Persian "توپاد") leaves the second empty.
     const title2 = t('home.title2');
     const goal = first ? undefined : nextGoals(p, 1)[0];
-    const stage = h('div', { class: 'battle-stage' },
+    const core = CORE_MAP[p.loadout.core] ?? CORES[0];
+    const watch = h('button', { class: 'watch-demo', 'aria-pressed': String(this.watching), onclick: () => {
+      this.click();
+      this.watching = !this.watching;
+      stage.classList.toggle('watching', this.watching);
+      watch.setAttribute('aria-pressed', String(this.watching));
+      watch.replaceChildren(icon(this.watching ? 'close' : 'eye'), t(this.watching ? 'home.closeDemo' : 'home.demo'));
+    } }, icon(this.watching ? 'close' : 'eye'), t(this.watching ? 'home.closeDemo' : 'home.demo'));
+    const stage = h('div', { class: 'battle-stage' + (this.watching ? ' watching' : '') },
+      h('div', { class: 'battle-poster', 'aria-hidden': 'true' }),
       h('h1', { class: 'title logo' }, t('home.title1'), title2 ? h('span', {}, title2) : null),
       first ? h('p', { class: 'tagline' }, t('home.subtitle')) : null,
+      h('div', { class: 'battle-tools' },
+        first ? null : h('button', { class: 'active-core', onclick: () => { this.click(); this.loadout(); } },
+          orb(core.color, 'tiny'), h('b', {}, core.name), icon('forward', 'chev')),
+        watch),
       goal ? this.goalChip(goal) : null);
     // First visit: the logo and one button. The run itself teaches aiming with a guide hand.
     if (first) return h('div', { class: 'battle first-run' }, stage, h('div', { class: 'battle-panel' }, this.playButton({ arena: 'proving', difficulty: 0, pacts: [] })));
@@ -662,6 +687,50 @@ export class UI {
 
   private runSheetRender: (() => void) | null = null;
 
+  private rallyToggle(tier: number): HTMLElement | null {
+    const row = this.p.rally[tier];
+    if (!row || row.losses < 2) return null;
+    const label = h('strong', {}, t(row.enabled ? 'rally.on' : 'rally.off'));
+    const control = h('button', { class:'rally-toggle', role:'switch', 'aria-checked':String(row.enabled),
+      onclick: () => {
+        row.enabled = !row.enabled;
+        this.click();
+        control.setAttribute('aria-checked', String(row.enabled));
+        label.replaceChildren(t(row.enabled ? 'rally.on' : 'rally.off'));
+        this.game.save();
+      } }, icon('shield'), h('span', { class:'path-copy' },
+        h('b', {}, t('rally.title', { name: DIFFICULTIES[tier].name })), h('small', {}, t('rally.tip'))), label);
+    return control;
+  }
+
+  private tourSheet(): void {
+    this.click();
+    this.openSheet('tour', t('tour.title'), () => tourPanel(this.p, arenaThumb, arena => {
+      this.click();
+      const s = this.setup;
+      s.mode = 'standard';
+      s.arena = arena;
+      s.difficulty = Math.max(tourTier(this.p), Math.min(maxDifficulty(this.p), s.difficulty));
+      this.runSheet();
+    }), 'tour-sheet');
+  }
+
+  private legendSheet(): void {
+    this.click();
+    let batch = false;
+    const title = t('legend.heading');
+    const refresh = () => this.openSheetInPlace('legend', title, body);
+    const body = () => legendPanel(this.p, batch, () => { batch = !batch; this.click(); refresh(); }, (id, count) => {
+      const n = redeemLegend(this.p, id, count);
+      if (!n) return;
+      this.game.save();
+      this.game.audio.play('synergy');
+      this.toast(t('legend.taken', { n, currency:t(`common.${id}`) }));
+      refresh();
+    });
+    this.openSheet('legend', title, body, 'legend-sheet');
+  }
+
   expeditionSheet(): void {
     if (expeditionTier(this.p) < 0) return;
     this.click();
@@ -695,6 +764,9 @@ export class UI {
     const difficulty = DIFFICULTIES[s.difficulty];
     return [
       expeditionTier(p) >= 0 ? expeditionLink(p, () => this.expeditionSheet()) : null,
+      s.mode === 'standard' && unlocked && !p.tour.stamps[arena.id] && s.difficulty >= tourTier(p) && p.stats.wins > 0
+        ? h('button', { class: 'tour-boost', onclick: () => this.tourSheet() }, icon('globe'), t('tour.boost', { n:tourBonus(p,p.loadout.core) }), icon('forward')) : null,
+      s.mode === 'standard' && !this.runOptions().ascension ? this.rallyToggle(s.difficulty) : null,
       ...(choice.difficulty ? this.modePicker(update) : []),
       sectionTitle(t('setup.arena')),
       choice.arena ? h('div', { class: 'arena-carousel' },
@@ -963,6 +1035,7 @@ export class UI {
               class: 'gold', disabled: !canUnlockCore(p, c.id),
               onclick: () => { if (unlockCore(p, c.id)) { l.core = c.id; this.game.audio.play('synergy'); this.toast(t('loadout.coreUnlocked', { icon: c.icon, name: c.name }), 'star'); save(); } },
             }, t('loadout.unlockShort'), amount('cores', c.unlockCost)))),
+      owned && p.tutorialDone ? this.corePathLink(c.id) : null,
       sectionTitle(t('loadout.parts')),
       h('div', { class: 'slot-list reveal' },
         slotRow('shell'), slotRow('impact'), slotRow('momentum'),
@@ -1058,6 +1131,20 @@ export class UI {
     const text = max ? t('payload.track', { n, max, reward: describeUnlock(payloadReward(id, max)) }) : t('payload.mastered', { n });
     return h('span', { class: 'payload-progress', style: `--ink:${PAYLOAD_COLOR[id]}` },
       h('span', {}, text), h('span', { class: 'payload-bar' }, h('i', { style: `width:${max ? 100 * n / max : 100}%` })));
+  }
+
+  private corePathLink(core: string, gain = 0): HTMLElement {
+    return pathLink(this.p, core, () => { this.click(); this.pathSheet(core); }, gain);
+  }
+
+  private pathSheet(core: string): void {
+    this.openSheet('paths', t('path.title'), () => pathPanel(this.p, core, id => {
+      if (equipTechnique(this.p, core, this.p.paths[core]?.equipped === id ? undefined : id)) {
+        this.game.save();
+        this.game.audio.play('select');
+        this.navigation.dismiss();
+      }
+    }), 'path-sheet');
   }
 
   private payloadSheet(): void {
@@ -1410,15 +1497,16 @@ export class UI {
         body = [h('div', { class: 'achievement-list reveal' }, CORES.filter((c) => p.unlockedCores.includes(c.id)).map((c) => {
           const m = masteryLevel(p.mastery[c.id] ?? 0);
           const next = masteryRewards(c.id).find((r) => r.level === m.level + 1);
-          return h('div', { class: 'achievement mastery-row' },
+          return h('button', { class: 'achievement mastery-row', onclick: () => { this.click(); this.pathSheet(c.id); } },
             orb(c.color, 'small'),
             h('div', { class: 'achievement-copy' }, h('b', {}, t('goals.masteryLevel', { icon: '', name: c.name, level: m.level }).trim()),
               h('small', {}, next ? t('goals.nextReward', { text: next.text }) : t('goals.mastered')),
-              meter(m.need ? m.into / m.need : 1, 'pink thin')));
+              meter(m.need ? m.into / m.need : 1, 'pink thin'),
+              h('small', { class: 'path-short' }, t('path.title'), ' · ', t('path.medals', { n: pathCount(p,c.id) }))), icon('forward', 'chev'));
         }))];
         break;
       default:
-        body = [this.rankCard(), ...(expeditionTier(p) >= 0 ? [expeditionLink(p, () => this.expeditionSheet())] : []),
+        body = [this.rankCard(), ...(p.stats.wins || Object.keys(p.tour.stamps).length ? [tourLink(p, () => this.tourSheet())] : []), ...(expeditionTier(p) >= 0 ? [expeditionLink(p, () => this.expeditionSheet())] : []),
           ...this.contractCards(), h('div', { class: 'goal-list reveal' }, nextGoals(p, 5).map(g => this.goalCard(g))),
           h('div', { class: 'lifetime reveal' },
             statTile(t('home.runs'), formatNum(p.stats.runs)), statTile(t('home.wins'), formatNum(p.stats.wins)),
@@ -1436,6 +1524,7 @@ export class UI {
 
   /** Pilot Rank: the account-wide bar every run fills, with the next reward in sight. */
   private rankCard(): HTMLElement {
+    if (legend(this.p)) return legendCard(this.p, () => this.legendSheet());
     const r = rankLevel(this.p.rankXp);
     const next = r.need ? rankRewards(r.level + 1).map(describeUnlock).join(', ') : '';
     return h('div', { class: 'rank-card reveal' },
@@ -1613,7 +1702,10 @@ export class UI {
         // neither adds history (an entry added in answer to Back would be skippable in Chromium).
         // Banish targeting is a sub-mode of the upgrade choice: Back leaves it before pausing.
         act: (direct: boolean) => {
-          if (this.banishMode && w.state === 'levelup' && this.overlay?.dataset.view === 'upgrade') {
+          if (this.overlay?.dataset.view === 'planner' && w.state === 'levelup') {
+            this.click();
+            this.levelUp(w);
+          } else if (this.banishMode && w.state === 'levelup' && this.overlay?.dataset.view === 'upgrade') {
             this.banishMode = false;
             this.click();
             this.levelUp(w);
@@ -1840,6 +1932,8 @@ export class UI {
     const hold = (on: boolean) => overlay.classList.toggle('peeking', on);
     peek.addEventListener('pointerdown', (e) => { e.preventDefault(); hold(true); });
     for (const type of ['pointerup', 'pointercancel', 'pointerleave', 'blur']) peek.addEventListener(type, () => hold(false));
+    peek.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); hold(true); } });
+    peek.addEventListener('keyup', () => hold(false));
     const skip = h('button', { class: 'draft-action ghost', 'aria-label': t('relic.skipLabel'), title: t('relic.skipLabel'), onclick: () => this.pick(w, { kind: 'coins' }, overlay) },
       icon('coin'), h('span', {}, t('relic.skip')));
     const overlay: HTMLElement = h('div', { class: 'levelup draft relic-draft', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('relic.kicker') },
@@ -1859,9 +1953,53 @@ export class UI {
     this.showOverlay(overlay, 'relic');
   }
 
+  private planProgress(w: World, id: string): string {
+    let have = 0, need = 0;
+    for (const r of EVOLUTION_MAP[id].recipe) {
+      const n = w.build.recipeLevel(r.level);
+      have += Math.min(n, w.build.level(r.id));
+      need += n;
+    }
+    return have === need ? t('plan.ready') : `${have}/${need}`;
+  }
+
+  private planner(w: World, plans: string[]): void {
+    const back = () => { this.click(); this.levelUp(w); };
+    const choose = (id?: string) => {
+      if (this.game.world !== w || this.overlay?.dataset.view !== 'planner') return;
+      if (w.focusEvolution(id)) back();
+    };
+    const progress = (id: string) => {
+      if (id === w.evolutionFocus) return 2;
+      const recipe = EVOLUTION_MAP[id].recipe;
+      return recipe.reduce((s, r) => s + Math.min(1, w.build.level(r.id) / w.build.recipeLevel(r.level)), 0) / recipe.length;
+    };
+    const panel = h('div', { class: 'levelup planner', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('plan.title') },
+      h('div', { class: 'topbar' }, iconButton('back', t('common.back'), back), h('h2', {}, t('plan.title')),
+        w.evolutionFocus ? h('button', { class: 'small-btn plan-clear', onclick: () => choose() }, t('plan.clear')) : null),
+      h('p', { class: 'sheet-intro' }, t('plan.tip')),
+      h('div', { class: 'scroll plan-list' }, plans.slice().sort((a,b) => progress(b) - progress(a)).map(id => {
+        const evo = EVOLUTION_MAP[id];
+        const on = w.evolutionFocus === id;
+        return h('button', { class: 'plan-card', 'aria-pressed': String(on), 'data-plan': id, style: '--ink:' + evo.color,
+          onclick: () => choose(on ? undefined : id) },
+          h('span', { class: 'plan-name' }, evo.icon, h('b', {}, evo.name), on ? icon('check') : null, h('strong', {}, this.planProgress(w, id))),
+          h('span', { class: 'plan-desc' }, richText(evo.desc)),
+          h('span', { class: 'plan-parts' }, evo.recipe.map(r => {
+            const need = w.build.recipeLevel(r.level), have = Math.min(need, w.build.level(r.id));
+            return h('span', { class: have === need ? 'met' : '' }, UPGRADE_MAP[r.id].name, ' ', h('b', { class: 'num' }, `${have}/${need}`));
+          })));
+      })));
+    this.showOverlay(panel, 'planner');
+    panel.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
+  }
+
   levelUp(w: World): void {
     if (w.draft === 'relic') { this.relicDraft(w); return; }
-    const codex = w.flags.has('codex');
+    const plans = w.plans();
+    const focus = w.evolutionFocus ? EVOLUTION_MAP[w.evolutionFocus] : undefined;
+    const freeSlots = MAX_DISTINCT_UPGRADES + w.sigils.slots - w.build.upgrades.size;
+    const missing = focus?.recipe.filter(r => !w.build.level(r.id)).length ?? 0;
     const fresh = this.overlay?.dataset.view !== 'upgrade';
     const card = (o: Offer, i: number) => {
       const style = `--i:${i}`;
@@ -1884,22 +2022,25 @@ export class UI {
       }
       const u = UPGRADE_MAP[o.id];
       const syn = previewSynergies(w.build, o.id);
-      const feeds = feedsEvolutions(o.id);
+      const feeds = feedsEvolutions(o.id).filter(id => plans.includes(id) &&
+        EVOLUTION_MAP[id].recipe.some(r => r.id === o.id && w.build.level(r.id) < w.build.recipeLevel(r.level)));
+      const focused = focus && feeds.includes(focus.id);
+      const blocks = focus && ((this.banishMode && focused) || (!this.banishMode && !focused && o.level === 1 && missing === freeSlots));
       const hints: HTMLElement[] = [];
       for (const s of syn) {
         const sd = SYNERGY_MAP[s];
         const known = w.seen.synergies.has(s) || sd.tier === 'known';
         hints.push(h('span', { class: 'ohint synergy' }, known ? t('levelup.activates', { icon: sd.icon, name: sd.name }) : t('levelup.hidden')));
       }
-      if (codex) for (const f of feeds) {
-        const e = EVOLUTION_MAP[f];
-        const r = e.recipe.find((x) => x.id === o.id)!;
-        const need = w.build.recipeLevel(r.level);
-        hints.push(h('span', { class: 'ohint evolution-hint' }, `${t('levelup.ingredient', { name: e.name })}${need > 1 ? t('levelup.needsLevel', { n: need }) : ''}`));
+      if (blocks) hints.push(h('span', { class: 'ohint blocked' }, t('plan.block')));
+      else if (focused && focus) hints.unshift(h('span', { class: 'ohint focused' }, icon('codex'), focus.name, ' +1'));
+      else if (!focus && feeds.length) {
+        hints.push(h('span', { class: 'ohint evolution-hint' }, icon('codex'), EVOLUTION_MAP[feeds[0]].name,
+          feeds.length > 1 ? ' +' + (feeds.length - 1) : null));
       }
       const max = w.build.maxLevel(o.id);
       return h('button', {
-        class: `offer ${u.rarity} ${this.banishMode ? 'banish-mode' : ''} ${hints.length ? 'has-hint' : ''}`, style,
+        class: `offer ${u.rarity} ${focused ? 'is-focus' : ''} ${this.banishMode ? 'banish-mode' : ''} ${hints.length ? 'has-hint' : ''}`, style,
         onclick: () => {
           if (this.banishMode) {
             this.banishMode = false;
@@ -1939,10 +2080,16 @@ export class UI {
     peek.addEventListener('keyup', () => hold(false));
     const skip = h('button', { class: 'draft-action ghost', 'aria-label': t('levelup.skipLabel'), title: t('levelup.skipLabel'), onclick: () => this.pick(w, { kind: 'coins' }, overlay) },
       icon('skip'), h('span', {}, t('levelup.skip')));
-    const overlay: HTMLElement = h('div', { class: `levelup draft ${this.banishMode ? 'banishing' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': t('levelup.kicker') },
+    const overlay: HTMLElement = h('div', { class: `levelup draft skill-draft ${this.banishMode ? 'banishing' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': t('levelup.kicker') },
       h('div', { class: 'draft-head' },
         h('div', { class: 'draft-kicker' }, icon('arrowUp'), t('levelup.kicker'), queued ? h('span', { class: 'draft-queue' }, t('levelup.queue', { n: queued })) : null),
-        h('div', { class: 'lvtitle' }, t('levelup.title', { n: w.level - w.pendingLevels + 1 })),
+        h('div', { class: 'draft-title-row' },
+          h('div', { class: 'lvtitle' }, w.cfg.rally && w.levelUps === 0 ? t('rally.draft') : t('levelup.title', { n: Math.max(1,w.level - w.pendingLevels + 1) })),
+          plans.length ? h('button', { class: 'plan-open', disabled: this.banishMode, onclick: () => {
+            if (overlay.hasAttribute('data-arming')) return;
+            this.click(); this.planner(w, plans);
+          } }, icon('codex'), h('span', {}, focus ? focus.name : t('plan.title')),
+          focus ? h('b', {}, this.planProgress(w, focus.id)) : null) : null),
         this.buildStrip(w)),
       tutorial ? h('div', { class: 'draft-tip' }, icon('info'), t('levelup.tutorial')) : null,
       h('div', { class: 'col offer-list' }, w.offers.map(card)),
@@ -1963,6 +2110,15 @@ export class UI {
     w.offers.forEach((o, i) => setTimeout(() => this.game.audio.play('pickup', 1 + i * 0.14, 0.7), 70 + i * 90));
     if (w.offers.some(o => o.kind === 'evolution' || (o.kind === 'upgrade' && ['epic', 'legendary'].includes(UPGRADE_MAP[o.id].rarity))))
       setTimeout(() => this.game.audio.play('synergy', 1.2, 0.5), 340);
+  }
+
+  pickNumber(n: number): boolean {
+    const draft = this.overlay;
+    if (!draft?.matches('.draft:not([data-arming]):not(.peeking)') || this.banishMode) return false;
+    const btn = draft.querySelectorAll<HTMLButtonElement>('.offer')[n - 1];
+    if (!btn || btn.disabled) return false;
+    btn.click();
+    return true;
   }
 
   private pick(w: World, o: Offer, overlay?: HTMLElement): void {
@@ -1989,6 +2145,7 @@ export class UI {
         h('div', { class: 'lvtitle' }, t('pause.title')),
         h('div', { class: 'pause-run' }, w.trial ? t('trial.title') + ' · ' + formatTime(Math.ceil(w.trial.left)) + ' · ' + formatScore(w.trial.score) : t('pause.runLine', { arena: w.arena.name, difficulty: w.gauntlet ? t('home.gauntletTag', { difficulty: w.diff.name }) : w.depth ? t('home.depthTag', { n: w.depth }) : w.rift ? w.rift.name : w.asc.size ? t('home.ascensionTag', { difficulty: w.diff.name, n: w.asc.size }) : w.diff.name, time: formatTime(w.time), level: w.level, kills: formatNum(w.run.kills) }))),
       h('div', { class: 'scroll pause-body' },
+        w.cfg.technique ? guide(t('path.active', { name:t(`path.${w.cfg.technique}`) }), t(`path.${w.cfg.technique}Desc`)) : null,
         w.trial ? guide(t('trial.tip'), t('trial.hunt') + ' ' + t('trial.rules')) : null,
         w.cfg.expedition ? guide(t('exp.leg', { n: w.cfg.expedition.leg }), w.cfg.pacts.map(id => PACT_MAP[id].name + ' · ' + PACT_MAP[id].desc).join(' ')) : null,
         // A Descent depth's Afflictions stay readable mid-run.
@@ -2012,6 +2169,7 @@ export class UI {
           h('summary', {}, icon('info'), t('pause.manual')),
           w.payload.kind !== 'none' ? guide(t(`payload.${w.payload.kind}`), t('payload.intro') + ' ' + t(`payload.${w.payload.kind}Desc`)) : null,
           guide(t('pause.precision'), t('pause.precisionDesc')),
+          !w.trial ? guide(t('pause.redirect'), t('pause.redirectDesc')) : null,
           guide(t('pause.powerShot'), t('pause.powerShotDesc')),
           guide(t('fx.powerBank'), t('pause.bankDesc')),
           guide(t('pause.resonance'), t('pause.resonanceDesc')),
@@ -2358,6 +2516,31 @@ export class UI {
   }
 
   // ------------------------------------------------------------------ post run
+  private lastStandCard(s: RunSummary): HTMLElement | null {
+    const hit = s.lastStand;
+    if (!hit) return null;
+    const enemy = ENEMY_MAP[hit.source];
+    const title = hit.source === 'projectile' ? t('stand.shot') : hit.source === 'fury' ? t('stand.fury') :
+      enemy ? t('stand.breach', { name: enemy.name }) : t('stand.line');
+    const tip = hit.source === 'projectile' ? t('stand.shotTip') : hit.source === 'fury' ? t('stand.furyTip') :
+      enemy && hit.source !== 'grunt' ? enemy.tip : t('stand.tip');
+    const retry = !hit.tutorial && !s.daily && !s.expedition && !s.victory;
+    return h('section', { class: 'last-stand' },
+      h('div', { class: 'stand-title' }, icon('shield'), h('b', {}, title), h('time', { class: 'num' }, formatTime(hit.time))),
+      h('small', {}, t('stand.hit', { n: formatNum(hit.damage), hp: formatNum(hit.before) })),
+      hit.hull.length >= 5 ? h('div', { class: 'stand-trace' },
+        h('small', {}, t('stand.hull', { n: hit.hull.length - 1 })),
+        h('div', { class: 'stand-bars', 'aria-hidden': 'true' }, hit.hull.map(pct =>
+          h('i', { style: `height:${Math.max(7, pct)}%;background:${pct <= 30 ? '#ff7183' : pct <= 60 ? '#ffd477' : '#67e7d2'}` })))) : null,
+      h('p', {}, tip),
+      retry && !s.mode && !s.ascension ? this.rallyToggle(s.difficulty) : null,
+      retry ? h('button', { class: 'seed-retry', onclick: () => {
+        this.click();
+        this.game.startRun({ arena: s.arena, difficulty: s.difficulty, pacts: [...s.pacts], seed: s.seed,
+          mode: s.mode, ascension: s.ascension, depth: s.depth, rift: s.rift });
+      } }, icon('restart'), t('stand.retry')) : null);
+  }
+
   postRun(s: RunSummary, r: RunReport, abandoned = false, best: { combo: number; chain: number } | null = null): void {
     this.navigation.reset(() => this.home(), { key: 'results', restore: () => this.postRun(s, r, abandoned, best) });
     this.hideHud();
@@ -2394,6 +2577,7 @@ export class UI {
         h('div', { class: `result-title ${outcome}` }, s.victory ? t('results.complete') : abandoned ? t('results.ended') : t('results.defeated')),
         h('div', { class: 'results-sub' }, `${t('results.summary', { arena: ARENA_MAP[s.arena].name, difficulty: DIFFICULTIES[s.difficulty].name, time: formatTime(s.time) })}${s.ascension ? t('results.ascensionTag', { n: s.ascension }) : ''}${s.mode === 'gauntlet' ? t('results.gauntlet') : ''}${s.depth ? t('results.depthTag', { n: s.depth }) : ''}${s.rift && RIFTS[s.rift - 1] ? t('results.riftTag', { name: RIFTS[s.rift - 1].name }) : ''}${s.daily ? t('results.daily') : ''}`)),
       h('div', { class: 'scroll results-body' },
+        !abandoned ? this.lastStandCard(s) : null,
         h('div', { class: 'reward-row reveal' },
           reward('coins', r.rewards.coins),
           r.rewards.cores ? reward('cores', r.rewards.cores) : null,
@@ -2409,11 +2593,16 @@ export class UI {
           h('div', { class: 'mastery-copy' },
             h('div', { class: 'row' }, h('b', {}, t('results.masteryShort', { name: core.name, level: r.mastery.after })), leveled ? h('span', { class: 'level-up-tag' }, icon('arrowUp'), t('results.levelUp')) : null),
             h('div', { class: 'meter pink', role: 'presentation' }, h('i', { style: 'width:0%', 'data-to': String(masteryFrac * 100) })))),
+        legend(this.p) ? legendCard(this.p, () => this.legendSheet()) :
         h('div', { class: `mastery-card rank-line ${r.rank.after > r.rank.before ? 'leveled' : ''}` },
           h('span', { class: 'rank-badge small' }, h('b', {}, String(r.rank.after))),
           h('div', { class: 'mastery-copy' },
             h('div', { class: 'row' }, h('b', {}, t('results.rankShort', { n: r.rank.after })), r.rank.after > r.rank.before ? h('span', { class: 'level-up-tag' }, icon('arrowUp'), t('results.levelUp')) : null),
             h('div', { class: 'meter gold', role: 'presentation' }, h('i', { style: 'width:0%', 'data-to': String(r.rank.need ? r.rank.into / r.rank.need * 100 : 100) })))),
+        r.stamp ? h('button', { class:'tour-link', onclick: () => this.tourSheet() }, icon('globe'),
+          h('span', { class:'path-copy' }, h('b', {}, t('tour.title'), ' · ', t('tour.count', { n:r.stamp.count })),
+            h('small', {}, t(r.stamp.complete ? 'tour.finish' : 'tour.stamped', { n:r.stamp.xp, lap:r.stamp.lap }))), icon('forward','chev')) : null,
+        r.path ? this.corePathLink(s.core, r.path.after - r.path.before) : null,
         s.payload ? h('div', { class: 'payload-recap' },
           h('b', {}, t(`payload.${s.payload}`), ' · ', t('payload.progress')), this.payloadProgress(s.payload),
           abandoned && !s.victory && s.time < 90 ? h('small', {}, t('payload.early')) : null) : null,
@@ -2433,6 +2622,7 @@ export class UI {
           s.powerBanks ? statTile(t('results.powerBanks'), s.powerBanks) : null,
           statTile(t('results.starfalls'), s.starfalls ?? 0),
           statTile(t('results.recalls'), s.recalls ?? 0),
+          s.redirects ? statTile(t('results.redirects'), s.redirects) : null,
           (s.parried ?? 0) > 0 ? statTile(t('results.parried'), s.parried!) : null,
           (s.bounties ?? 0) > 0 ? statTile(t('results.bounties'), s.bounties ?? 0) : null,
           (s.weakHits ?? 0) > 0 ? statTile(t('results.weakHits'), s.weakHits ?? 0) : null,

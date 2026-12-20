@@ -271,6 +271,14 @@ export const TRAILS = [
   { id: 'infinite', name: 'Infinite', colors: ['#ffffff', '#ff4df0'] },
   // The Rifts: the summit's trail.
   { id: 'voidheart', name: 'Void Heart', colors: ['#ffe7ff', '#3a0066'] },
+  // World Tour laps.
+  { id: 'wayfarer', name: 'Wayfarer', colors: ['#ffda82', '#36abda'] },
+  { id: 'polarstar', name: 'Polar Star', colors: ['#e5ffff', '#3355de'] },
+  { id: 'supercluster', name: 'Supercluster', colors: ['#ffd4ff', '#e32865'] },
+  // Core Path crowns.
+  { id: 'sunflare', name: 'Sunflare', colors: ['#ffed86', '#ff3b64'] },
+  { id: 'ionwake', name: 'Ion Wake', colors: ['#aaffde', '#6034fc'] },
+  { id: 'regalia', name: 'Regalia', colors: ['#ffffff', '#ff9c00'] },
   // Arcade milestones.
   { id: 'trickster', name: 'Trickster', colors: ['#e9fffb', '#22d3c5'] },
   { id: 'kaleido', name: 'Kaleidoscope', colors: ['#fff0fa', '#7a5cff'] },

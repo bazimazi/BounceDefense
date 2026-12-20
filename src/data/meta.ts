@@ -189,7 +189,7 @@ export const RESEARCH: ResearchDef[] = [
   { id: 'multiball', name: 'Multiball Theory', icon: '✂️', desc: 'Adds Split Shot to the upgrade pool.', cost: 3, requires: [], grants: [{ type: 'upgrade', id: 'splitter' }] },
   { id: 'demolitions', name: 'Demolitions', icon: '🎆', desc: 'Adds Blast Radius to the upgrade pool.', cost: 2, requires: [], grants: [{ type: 'upgrade', id: 'blast_radius' }] },
   { id: 'risk_pacts', name: 'Risk Pacts', icon: '📜', desc: 'Make runs harder for bigger rewards.', cost: 2, requires: [], grants: [{ type: 'flag', id: 'pacts' }] },
-  { id: 'evolution_codex', name: 'Evolution Codex', icon: '🧬', desc: 'Upgrade cards show which evolutions they feed.', cost: 2, requires: [], grants: [{ type: 'flag', id: 'codex' }] },
+  { id: 'evolution_codex', name: 'Evolution Codex', icon: '🧬', desc: 'See recipes during level-ups and focus on one to draw its ingredients more often.', cost: 2, requires: [], grants: [{ type: 'flag', id: 'codex' }] },
   { id: 'banish', name: 'Banishment', icon: '🚫', desc: '2 banishes per run: remove an upgrade from the pool.', cost: 3, requires: ['reroll_1'], grants: [{ type: 'flag', id: 'banish' }] },
   { id: 'reroll_2', name: 'Reroll Mastery', icon: '🎲', desc: '+1 more reroll per run.', cost: 4, requires: ['reroll_1'], grants: [{ type: 'flag', id: 'reroll2' }] },
   { id: 'lethal_arts', name: 'Lethal Arts', icon: '⚰️', desc: 'Adds Executioner and Overkill to the pool.', cost: 4, requires: ['geometry'], grants: [{ type: 'upgrade', id: 'executioner' }, { type: 'upgrade', id: 'overkill' }] },

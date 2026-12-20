@@ -33,6 +33,8 @@ for (const [width, height, language] of [[390, 844, 'en'], [320, 568, 'fa'], [56
       assert.deepEqual(overflow, []);
       await page.screenshot({ path: out + '/' + name + '-' + width + '.png' });
     };
+    await tap('.watch-demo[aria-pressed="false"]');
+    await page.waitForFunction(() => window.game.demo.time > 0);
     await tap('.run-card');
     await tap('.run-sheet .exp-link');
     await shot('map');

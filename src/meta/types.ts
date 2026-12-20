@@ -103,6 +103,10 @@ export interface Profile {
   /** Highest Ascension level open for play (0 until Abyss is won). */
   ascension: number;
   /** Pilot Rank experience: every run's Mastery XP also feeds it. */
+  tour: import('./career').Tour;
+  legendSpent: number;
+  rally: Record<number, { losses: number; enabled: boolean }>;
+  paths: Record<string, import('./paths').CorePath>;
   rankXp: number;
   contracts: ContractBoard;
   /** Core id -> Awakening rank (0 to 5), bought with Cores. */
@@ -218,6 +222,15 @@ export interface RunSummary {
   /** Damage meter: [skill, damage] pairs, largest first (see `World.damageBy`). */
   damageBy?: [string, number][];
   powerShots?: number;
+  redirects?: number;
+  lastStand?: {
+    source: string;
+    time: number;
+    before: number;
+    damage: number;
+    hull: number[];
+    tutorial: boolean;
+  };
   powerBanks?: number;
   payload?: import('../data/payloads').Payload;
   payloadHits?: number;

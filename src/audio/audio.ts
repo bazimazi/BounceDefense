@@ -19,6 +19,7 @@ export class AudioEngine {
   musicVolume = 0.5;
   intensity = 0;
   boss = false;
+  resting = true;
   private musicTimer: number | null = null;
   private nextNote = 0;
   private step = 0;
@@ -168,7 +169,7 @@ export class AudioEngine {
     const ctx = this.ctx!, t = ctx.currentTime + delay;
     const gain = ctx.createGain(); const filter = ctx.createBiquadFilter();
     const stereo = ctx.createStereoPanner(); stereo.pan.value = pan;
-    filter.type = 'lowpass'; filter.frequency.value = 900 + this.intensity * 900;
+    filter.type = 'lowpass'; filter.frequency.value = this.resting ? 760 : 900 + this.intensity * 900;
     gain.gain.setValueAtTime(.0001, t); gain.gain.linearRampToValueAtTime(.055, t + .25);
     gain.gain.setTargetAtTime(.0001, t + dur * .65, dur * .12);
     filter.connect(gain); gain.connect(stereo); stereo.connect(this.musicBus);
@@ -212,6 +213,11 @@ export class AudioEngine {
         this.tone('triangle', 260, 520, .085, .18 * v);
         this.chime(1046, .32, .14 * v, .04);
         this.chime(1568, .26, .07 * v, .09);
+        break;
+      case 'redirect':
+        this.tone('triangle', 330 * p, 1180 * p, .09, .11 * v);
+        this.hiss(.09, .065 * v, 'bandpass', 1350, 4800);
+        this.chime(988 * p, .18, .07 * v, .055);
         break;
       case 'recall':
         this.tone('sine', 1100, 220, .3, .16 * v);
@@ -405,10 +411,11 @@ export class AudioEngine {
   private schedule(): void {
     const ctx = this.ctx;
     if (!ctx || this.musicVolume <= 0 || this.background) return;
-    const bpm = this.boss ? 138 : 118 + this.intensity * 12;
+    const boss = this.boss && !this.resting;
+    const bpm = this.resting ? 88 : boss ? 138 : 118 + this.intensity * 12;
     const sixteenth = 60 / bpm / 4;
-    const energy = Math.max(0, Math.min(1, this.intensity));
-    this.musicFilter.frequency.setTargetAtTime(1800 + energy * 3600 + (this.boss ? 1200 : 0), ctx.currentTime, .3);
+    const energy = this.resting ? 0 : Math.max(0, Math.min(1, this.intensity));
+    this.musicFilter.frequency.setTargetAtTime(this.resting ? 1300 : 1800 + energy * 3600 + (boss ? 1200 : 0), ctx.currentTime, .3);
     // Am / Dm / C / G: two bars per harmony, with an eight-bar melodic answer.
     const progression = [0, -5, 3, -2];
     const bassPat = [0, 0, 12, 0, 7, 0, 0, 12, 0, 0, 7, 0, 12, 0, 7, 0];
@@ -420,10 +427,20 @@ export class AudioEngine {
       const d = this.nextNote - ctx.currentTime;
       const bus = this.musicBus;
       const chord = Math.floor(this.step / 32) % 4;
-      const root = (this.boss ? 49 : 55) * Math.pow(2, progression[chord] / 12);
+      const root = (boss ? 49 : 55) * Math.pow(2, progression[chord] / 12);
       if (this.step % 32 === 0) {
         const third = chord < 2 ? 3 : 4;
         [0, third, 7, 14].forEach((note, i) => this.pad(root * 4 * Math.pow(2, note / 12), sixteenth * 32, d, (i - 1.5) * .32));
+      }
+      // Keep the harmony moving through a draft, with space for the card sounds.
+      if (this.resting) {
+        if (s === 2 || s === 10) {
+          const note = melody[Math.floor(this.step / 8) % melody.length];
+          this.chime(root * 4 * Math.pow(2, note / 12), 1.15, .034, d, bus, s === 2 ? -.28 : .28);
+        }
+        this.nextNote += sixteenth;
+        this.step++;
+        continue;
       }
       if (s === 0 || s === 8 || (energy > .45 && (s === 6 || s === 14))) {
         this.tone('sine', 155, 43, .2, .38, d, bus);

@@ -68,7 +68,7 @@ export class Game {
   private last = 0;
   private slow = { t: 0, scale: 1 };
   private readonly playSurface: HTMLElement;
-  private pointer = { id: -1, sx: 0, sy: 0, x: 0, y: 0, outside: false };
+  private pointer = { redirect: false, id: -1, sx: 0, sy: 0, x: 0, y: 0, outside: false };
   private turn = { key: '', direction: 0, fine: false, delay: 0 };
   private tut = { launched: false, t: 0, eliteHint: 0, surgeHinted: false, holdHinted: false, idle: 0 };
   private debugEl: HTMLElement | null = null;
@@ -83,6 +83,7 @@ export class Game {
   private pendingAt = 0;
   /** Rewards of a won run recovered on load (the app closed before it was claimed), announced once Home is up. */
   private recovered: number | null = null;
+  private unsaved = false;
   private lastHaptic = 0;
 
   constructor(private canvas: HTMLCanvasElement, uiRoot: HTMLElement) {
@@ -140,13 +141,15 @@ export class Game {
       this.last = 0;
       this.renderer.quality.restart();
       this.audio.setBackground(hidden);
+      if (!hidden && this.unsaved) this.ui.toast(i18n('toast.unsaved'), 'info');
     };
     document.addEventListener('visibilitychange', syncVisibility);
     document.addEventListener('bd-pause', () => { activityPaused = true; syncVisibility(); });
     document.addEventListener('bd-resume', () => { activityPaused = false; syncVisibility(); });
     syncVisibility();
     this.ui.home();
-    if (this.recovered !== null) this.ui.toast(i18n('toast.victoryRecovered', { n: this.recovered }));
+    if (this.unsaved) this.ui.toast(i18n('toast.unsaved'), 'info');
+    else if (this.recovered !== null) this.ui.toast(i18n('toast.victoryRecovered', { n: this.recovered }));
     this.recovered = null;
     requestAnimationFrame((t) => this.frame(t));
   }
@@ -161,7 +164,9 @@ export class Game {
 
   // ------------------------------------------------------------------ profile
   save(): void {
-    saveProfile(this.store, this.profile);
+    const failed = !saveProfile(this.store, this.profile);
+    if (failed && !this.unsaved && !this.background) this.ui?.toast(i18n('toast.unsaved'), 'info');
+    this.unsaved = failed;
   }
 
   flags(): string[] {
@@ -259,9 +264,9 @@ export class Game {
 
   /** Home shows the arena the player has chosen, live, behind the menu. */
   previewArena(id: string): void {
-    if (this.demoArena === id) return;
+    if (this.demoArena === id && this.demo?.cfg.core === this.profile.loadout.core) return;
     this.demoArena = id;
-    if (this.mode === 'menu' && this.demo && this.demo.arena.id !== id) this.newDemo();
+    if (this.mode === 'menu' && this.demo && (this.demo.arena.id !== id || this.demo.cfg.core !== this.profile.loadout.core)) this.newDemo();
   }
 
   private newDemo(): void {
@@ -269,7 +274,7 @@ export class Game {
     this.renderer.reset();
     const arenas = ['proving', 'foundry', 'rift', 'blight', 'spire', 'citadel'];
     this.demo = new World(defaultConfig({
-      seed: this.demoRng.int(1, 1e9), arena: this.demoArena ?? this.demoRng.pick(arenas), core: this.demoRng.pick(['striker', 'pyro', 'tesla', 'cryo', 'venom', 'titan', 'gemini', 'blast']),
+      seed: this.demoRng.int(1, 1e9), arena: this.demoArena ?? this.demoRng.pick(arenas), core: this.profile.loadout.core,
       pool: FULL_POOL,
     }));
     this.demo.hp = this.demo.maxHp = 400;
@@ -531,6 +536,7 @@ export class Game {
       e.preventDefault();
       this.turn.key = '';
       this.pointer.id = e.pointerId;
+      this.pointer.redirect = w.canRedirect();
       const p = this.toLogical(e);
       this.pointer.sx = p.x;
       this.pointer.sy = p.y;
@@ -543,6 +549,7 @@ export class Game {
       if (e.pointerId !== this.pointer.id || !this.controlsEnabled || !this.world?.aim.active) return;
       e.preventDefault();
       const p = this.toLogical(e);
+      if (Math.hypot(p.x - this.pointer.sx, p.y - this.pointer.sy) > 24) this.pointer.redirect = false;
       this.aimAt(p.x, p.y);
     });
     const up = (e: PointerEvent) => {
@@ -552,6 +559,13 @@ export class Game {
       if (surface.hasPointerCapture(e.pointerId)) surface.releasePointerCapture(e.pointerId);
       const w = this.world;
       if (!w || !w.aim.active) return;
+      if (e.type === 'pointerup' && this.controlsEnabled && this.pointer.redirect && w.aim.holdTime <= .28 &&
+          Math.hypot(this.toLogical(e).x - this.pointer.sx, this.toLogical(e).y - this.pointer.sy) <= 24 &&
+          w.redirect(this.pointer.sx, this.pointer.sy)) {
+        w.cancelAim();
+        this.haptic('select');
+        return;
+      }
       if (e.type === 'pointercancel' || e.type === 'lostpointercapture' || !this.controlsEnabled || w.aim.cancelAt) w.cancelAim();
       else {
         w.release();
@@ -581,8 +595,13 @@ export class Game {
       }
       if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing ||
         (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable], .debug'))) return;
+      if (w?.state === 'levelup' && !this.paused && !e.repeat && !e.shiftKey && /^(Digit|Numpad)[1-5]$/.test(e.code)) {
+        if (this.ui.pickNumber(Number(e.code.slice(-1)))) e.preventDefault();
+        return;
+      }
       if (w && this.controlsEnabled && this.ui.arenaHudVisible && !w.arcade?.pointer) {
         this.turn.fine = e.shiftKey;
+        if (e.code === 'KeyQ' && !e.repeat && w.redirectThreat()) { this.haptic('select'); return; }
         if (e.code === 'KeyX') { this.clearInput(); return; }
         const direction = e.code === 'ArrowLeft' || e.code === 'KeyA' ? -1 : e.code === 'ArrowRight' || e.code === 'KeyD' ? 1 : 0;
         if (direction || e.code === 'KeyF') {
@@ -639,6 +658,7 @@ export class Game {
     // Paint the paused/draft backdrop once, including after layout and graphics changes.
     // The DOM overlay remains interactive and the previous frame is available for Peek.
     const frozen = this.mode === 'run' && (this.paused || this.world?.state !== 'playing');
+    this.audio.resting = this.mode === 'menu' || frozen;
     if (frozen && this.runFrozen) return;
     if (this.runFrozen) this.renderer.quality.restart();
     this.runFrozen = frozen;
@@ -756,6 +776,7 @@ export class Game {
     else if (t.t < 9 && w.run.kills < 3) hint = i18n('hint.power');
     else if (t.t < 20 && w.resonance.nodes.length && !w.resonance.completed) hint = i18n('hint.signals');
     else if (t.t >= 20 && t.t < 26 && inFlight) hint = i18n('hint.recall');
+    else if (t.t >= 26 && t.t < 36 && !w.redirects && w.canRedirect() && !w.aim.active) hint = i18n('hint.redirect');
     else if (t.eliteHint > 0) hint = i18n('hint.elite');
     else if (w.canSurge() && !t.surgeHinted) hint = i18n('hint.surge');
     else if (w.maxBallsAllowed() > 1 && !t.holdHinted && t.idle > 2.5) {

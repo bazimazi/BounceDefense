@@ -40,6 +40,16 @@ describe('power banks', () => {
     expect(w.surge.charge).toBe((3 + BANK_SURGE) * w.build.stats.surgeGain);
   });
 
+  it('applies Capacitor only once per successful powered volley', () => {
+    const { w } = shot(.7, 3, false);
+    w.cfg.technique = 'battery';
+    w.recallCooldown = 8;
+    w.release(); steps(w, 1);
+    expect(w.powerBanks).toBe(1);
+    expect(w.surge.charge).toBe((3 + BANK_SURGE + 10) * w.build.stats.surgeGain);
+    expect(w.recallCooldown).toBeCloseTo(4);
+  });
+
   it('does not carry a blocked direct shot into a later bank or give the bonus to shards', () => {
     const { w, e } = shot(.7);
     w.grid.clear(); e.x = 270; w.grid.insert(e);

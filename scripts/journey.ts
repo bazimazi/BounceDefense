@@ -11,6 +11,8 @@
  * setting recently won, then try again. The bot never uses pacts, rerolls or banishes and keeps the standard
  * parts, so a human who drafts with intent progresses faster than these numbers.
  */
+import { legend, redeemLegend } from '../src/meta/career';
+import { equipTechnique, pathCount, pathCrowns } from '../src/meta/paths';
 import { ARENAS, DIFFICULTIES } from '../src/data/arenas';
 import { CORES } from '../src/data/balls';
 import { ALL_WORKSHOP, RESEARCH, masteryLevel, rankLevel } from '../src/data/meta';
@@ -120,8 +122,18 @@ for (let run = 1; run <= maxRuns; run++) {
   if (farm > 0) farm--;
   const pool = p.unlockedCores.slice(0, favorites);
   p.loadout.core = pool[rotation++ % pool.length];
+  const touring = args.includes('--tour');
+  if (touring) {
+    const assist = p.rally[target.difficulty];
+    if (assist?.losses === 2 && args.includes('--rally')) assist.enabled = true;
+    const count = pathCount(p,p.loadout.core);
+    if (count >= 2) equipTechnique(p,p.loadout.core,count >= 6 ? 'nova' : count >= 4 ? 'battery' : 'echo');
+    const ready = legend(p)?.ready;
+    if (ready) redeemLegend(p, 'coins', ready);
+  }
+  const route = touring && !target.depth && !target.rift ? ARENAS.find(a => !p.tour.stamps[a.id] && (!a.unlockReq || p.bossKills[a.unlockReq.boss])) : null;
   const cfg = runConfig(p, {
-    arena: ARENAS[0].id, difficulty: target.difficulty, pacts: [], seed: seed0 * 100003 + run * 977,
+    arena: route?.id ?? ARENAS[0].id, difficulty: target.difficulty, pacts: [], seed: seed0 * 100003 + run * 977,
     ascension: target.ascension, ...(target.depth ? { mode: 'descent' as const, depth: target.depth } : {}),
     ...(target.rift ? { mode: 'rift' as const, rift: target.rift } : {}),
   });
@@ -165,6 +177,7 @@ for (let run = 1; run <= maxRuns; run++) {
 console.log(`\nIncome from runs vs from goals, ranks, contracts and mastery: coins ${Math.round(income.runCoins)} / ${Math.round(income.otherCoins)}, cores ${income.runCores} / ${income.otherCores}, research ${income.runResearch} / ${income.otherResearch}`);
 const saveTo = get('save', '');
 if (saveTo) (await import('node:fs')).writeFileSync(saveTo, JSON.stringify(p));
+console.log('Career:', JSON.stringify({ legend:legend(p), laps:p.tour.laps, stamps:Object.keys(p.tour.stamps).length, crowns:pathCrowns(p), medals:p.unlockedCores.map(id=>[id,pathCount(p,id)]) }));
 console.log('\nMilestones:');
 for (const m of milestones) console.log(m);
 console.log('\nWin rate per setting tried (difficulty/ascension/depth):');

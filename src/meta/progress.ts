@@ -21,6 +21,8 @@ import { EVOLUTION_MAP, REACTION_MAP, SYNERGY_MAP } from '../data/synergies';
 import { DEFAULT_UNLOCKED_UPGRADES, UPGRADE_MAP } from '../data/upgrades';
 import type { RunConfig, RunMode } from '../sim/world';
 import type { ContractSlot, DiscoveryCat, ExpeditionChoice, Profile, RunSummary, Unlock } from './types';
+import { stampTour, updateRally, TOUR_TRAILS, type TourStamp } from './career';
+import { advancePath, pathCount, pathCrowns, PATH_TRAILS, TECHNIQUES, techniqueCost } from './paths';
 import { advanceExpedition, resolveExpedition, type ExpeditionResult } from './expeditions';
 import { normalizeTalents } from '../data/talents';
 import { talentProgress, talentWins } from './talents';
@@ -336,6 +338,8 @@ export function runConfig(p: Profile, opts: { arena: string; difficulty: number;
     talents: normalizeTalents(p.talents, talentProgress(p).total, talentWins(p)),
     pool: upgradePool(p),
     flags,
+    rally: p.tutorialDone && !opts.daily && !opts.ascension && (!opts.mode || opts.mode === 'standard') && !!p.rally[difficulty]?.enabled,
+    technique: p.tutorialDone && !opts.daily ? p.paths[core]?.equipped : undefined,
     reservePayload: !!l.reservePayload,
     payload: p.tutorialDone && !opts.daily ? l.payload : 'none',
     trail: p.cosmetics.includes(l.trail) ? l.trail : 'classic',
@@ -649,6 +653,8 @@ export function nextGoals(p: Profile, n = 3): Goal[] {
 
 // ------------------------------------------------------------------ applying a run
 export interface RunReport {
+  stamp?: TourStamp;
+  path?: { before: number; after: number };
   expedition?: ExpeditionResult;
   expeditionUnlocked: boolean;
   rewards: RunRewards;
@@ -681,6 +687,7 @@ export function applyRun(p: Profile, s: RunSummary, discoveries: { cat: Discover
   const arenasBefore = ARENAS.filter((a) => isArenaUnlocked(p, a.id)).map((a) => a.id);
   const diffBefore = maxDifficulty(p);
   const challengeCtx = { hardestOpen: diffBefore, ascensionOpen: p.ascension };
+  updateRally(p, s, !!opts.abandoned);
   const expedition = advanceExpedition(p, s);
   const st = p.stats;
 
@@ -781,6 +788,9 @@ export function applyRun(p: Profile, s: RunSummary, discoveries: { cat: Discover
 
   // ---- currencies
   const rewards = computeRewards(s, researchFromDiscovery, researchFlags(p), p.workshop, p.stars, p.rifts - (sigil ? 1 : 0));
+  const stamp = stampTour(p, s, rewards.masteryXp);
+  if (stamp) rewards.masteryXp += stamp.xp;
+  if (stamp?.complete) rewards.research += 2;
   let daily: RunReport['daily'] = null;
   if (s.daily) {
     const rec = dailyRecord(p, today);
@@ -808,6 +818,10 @@ export function applyRun(p: Profile, s: RunSummary, discoveries: { cat: Discover
     if (d) unlocks.push(d);
   };
 
+  if (stamp?.complete) {
+    for (const [at, id] of TOUR_TRAILS) if (stamp.lap === at && !p.cosmetics.includes(id)) push({ type: 'cosmetic', id });
+  }
+
   // Each specialist follows its own track. Credit only banks from the equipped run.
   const payload = payloadChoice(s.payload);
   if (counted && !s.daily && payload !== 'none' && s.payloadBanks && Number.isSafeInteger(s.payloadBanks) && s.payloadBanks > 0) {
@@ -819,6 +833,7 @@ export function applyRun(p: Profile, s: RunSummary, discoveries: { cat: Discover
     }
   }
 
+  const beforePath = pathCount(p, s.core);
   // ---- mastery
   const before = masteryLevel(p.mastery[s.core] ?? 0);
   const talentPointsBefore = talentProgress(p).total;
@@ -844,6 +859,20 @@ export function applyRun(p: Profile, s: RunSummary, discoveries: { cat: Discover
       masteryTexts.push(t('report.masteryLevel', { level: r.level, text: r.text }));
       r.unlocks.forEach(push);
       analytics.emit('MasteryLevelUp', { core: s.core, level: r.level });
+    }
+  }
+
+  const credited = counted && !s.daily && p.unlockedCores.includes(s.core);
+  if (credited) advancePath(p, s);
+  const afterPath = pathCount(p, s.core);
+  if (afterPath > beforePath) {
+    for (const id of TECHNIQUES) {
+      if (beforePath < techniqueCost(id) && afterPath >= techniqueCost(id))
+        unlocks.push(t('path.learned', { name: t(`path.${id}`) }));
+    }
+    if (afterPath === 6) {
+      const crowns = pathCrowns(p);
+      for (const [at, id] of PATH_TRAILS) if (at === crowns && !p.cosmetics.includes(id)) push({ type: 'cosmetic', id });
     }
   }
 
@@ -885,6 +914,8 @@ export function applyRun(p: Profile, s: RunSummary, discoveries: { cat: Discover
 
   return {
     expedition,
+    stamp,
+    path: credited ? { before: beforePath, after: afterPath } : undefined,
     expeditionUnlocked: diffBefore === 0 && diffAfter > 0,
     rewards,
     unlocks,

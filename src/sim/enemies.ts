@@ -318,7 +318,7 @@ export function updateEnemy(w: World, e: Enemy, dt: number): void {
     const dmg = e.def.damage * (e.elite.length ? 1.6 : 1) * (1 + w.time / 600) * endless * asc;
     w.emit({ t: 'explosion', x: e.x, y: DEFENSE_Y, r: e.r + 10, color: '#ff3b3b' });
     if (e.def.deathBlast) w.emit({ t: 'explosion', x: e.x, y: DEFENSE_Y, r: 60, color: '#ff3b3b' });
-    w.hurt(dmg, e.x);
+    w.hurt(dmg, e.x, e.def.id);
     for (const [bh, p] of w.bh) bh.onBreach?.(w, e, p);
   }
 }

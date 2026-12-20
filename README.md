@@ -40,6 +40,8 @@ npm run test:ui:back           # Back/forward across tabs, sheets, dialogs, paus
 npm run test:ui:motion         # tab/segment transitions, sheets, purchase feedback and the draft deal
 npm run test:ui:aim            # board-wide mouse/touch aiming, HUD layers and pointer capture
 npm run test:ui:payload        # equip, bank, replay, seek and verify optional fast flight
+npm run test:ui:paths          # Core Paths, Legend claims, World Tour, Rally and save/reload
+npm run test:ui:field          # battle preview, redirect, draft planning, defeat report and retry
 npm run test:ui:trial          # play, pause, retry, earn a trail and restore scores after a reload
 npm run test:balance:trial     # compare six strategies on 20 daily formations with each kit
 npm run test:ui:relay          # daily boards, input, restart, ghosts, persistence, Shuffle and Persian results
@@ -209,11 +211,13 @@ Store submission is manual:
 
 The menus are a hub with a five-tab bar, thumb-reachable on a phone: **Armory**, **Forge**, **Battle**
 (the center tab and Home), **Codex** and **Goals**, with Settings behind the gear. The tab bar
-appears after First Contact, whose home is just a start button and three one-line steps; red dots
-mark only actions that can be taken now (an affordable unlock, a talent point, a Research node).
+appears after First Contact. Red dots mark available actions such as an affordable unlock, an
+unspent talent point or an available Research node.
 
-- **Battle** is a lobby over the live attract-mode game, which plays in the selected arena: the logo
-  with the next goal under it (one tap to Goals), then one run card and Play. The run card sums up
+- **Battle** opens with original arcade artwork. Tap **Watch demo** to see your current core play
+  in the selected arena. The simulation rests behind the poster and when a sheet is open. After
+  First Contact you can tap your core to open the Armory or your objective to open Goals.
+  The run card sums up
   arena, difficulty, reward multiplier and active pacts; tap it for **Run setup** (the mode, Standard
   or Gauntlet, once every classic boss has fallen; an arena carousel drawn from each arena's real floor,
   the unlocked difficulties plus the next one as a teaser, and Risk Pacts, with Play pinned below) or
@@ -234,8 +238,7 @@ mark only actions that can be taken now (an affordable unlock, a talent point, a
 
 In a run, the canvas HUD reads hull as a heart and number, shows the level as a badge, maps the time
 to the boss on a track with the next anomaly marked, lists the build as an icon strip, and shows an
-active anomaly as a pill at the top of the field. Shot coaching appears only while aiming or with
-overdrive to spend, and the screen edge breathes red below 30% hull. First Contact demonstrates the
+active anomaly as a pill at the top of the field. Shot coaching changes while aiming, during overdrive and when a redirect is available, and the screen edge breathes red below 30% hull. First Contact demonstrates the
 drag with a ghost finger until the first launch.
 
 The level-up draft keeps the arena dimly visible, deals cards from the bottom with a rising chime,
@@ -244,8 +247,59 @@ rarity band, level pips, bold numbers, synergy and evolution chips, and a "+n mo
 several levels are queued. **Peek** (hold) hides the draft to look at the board; reroll locks for
 0.35 seconds after use. Once every slot of a build is maxed, a level-up has only Repair and Salvage
 left: it no longer stops the fight but resolves on its own (Repair below 85% hull, Salvage otherwise)
-with a short label over the line, which spares a late endgame run dozens of empty drafts. Results lead with rewards counting up, the mastery bar filling, unlocks as
-cards, personal bests flagged, and **Play again** repeating the same arena, difficulty and pacts.
+with a short label over the line.
+
+### Career progression
+
+Open **Armory → Core Paths** or select an owned core under **Goals → Mastery**. Each of the 11 cores
+has six independent medals. Reach Mastery 4, complete the core’s signature objective, win in three
+arenas, build four different evolutions, defeat 12 bosses and win on Abyss or higher. Order is free.
+Mastery carries over from old saves. The other objectives start tracking with this update. A defeat
+can advance unfinished objectives. Daily seeds keep their ordinary Mastery credit but skip the other
+medal counters. Early abandoned runs under 90 seconds skip those counters too.
+
+Equip one technique per core. Tap it again to remove it. Switching costs nothing and applies to
+future battles. Arcade, Build Trials and Daily seeds leave techniques off.
+
+| Medals | Technique | Effect |
+| --- | --- | --- |
+| 2 | Afterimage | Redirect leaves a clone flying along the original line for up to three seconds. |
+| 4 | Capacitor | Each successful Power Bank adds 10 extra base Surge charge and cuts three seconds from the current Recall cooldown. |
+| 6 | Trident | Manually triggering Surge fires a fan of three temporary balls for up to five seconds. |
+
+A complete path earns a crown. One, five and eleven crowns unlock Sunflare, Ion Wake and Regalia.
+
+**Goals → World Tour** tracks Standard victories across the six arenas. Pick any unclaimed arena to
+open Run Setup. Each new stamp adds 25% Mastery XP, increased to 50% the first time a core stamps
+that lap. The extra XP also advances Pilot Rank. Complete all six in any order to earn two Research
+and begin another lap. Laps require Normal, Veteran, Nightmare, Inferno and then Abyss or higher.
+Losses and time away leave all stamps intact. Laps 1, 5 and 20 unlock Wayfarer, Polar Star and
+Supercluster. Daily seeds and special modes have separate objectives.
+
+**Goals → Legend rewards** opens at Pilot Rank 100. Every 10,000 XP beyond that point earns a
+level and a choice of 2,400 coins, four Cores or two Research. Old saves get credit for all overflow
+XP. Claim one prize or switch on batches of ten. Your level and all prior unlocks stay intact.
+
+**Rally** is optional after two Standard defeats at the same difficulty. Turn it on in the defeat
+report or Run Setup for one extra opening upgrade draft on that tier until you win. Quitting cannot
+earn Rally. It has no reward penalty and stays out of Ascension, Daily seeds and special modes.
+
+For repeatable career simulations, use `npm run journey -- --runs 120 --tour`. Add `--rally`
+to opt into Rally when offered. The touring bot rotates into unstamped arenas, equips eligible
+techniques and spends Legend rewards on coins.
+
+### Planning and retries
+
+Research **Evolution Codex** in the Forge to unlock **Plan evolution** in upgrade drafts.
+Choose a recipe to triple the selection weight of each unfinished ingredient in future draws.
+The current cards stay in place. The planner accounts for slots, pacts, bans, unlocks and Catalyst
+discounts. It warns before a pick would close the recipe. You can switch or clear focus for free.
+A completed evolution or an unreachable recipe releases the focus.
+
+After a defeat, the report shows the final hit, recent hull levels and a defensive tip. **Retry same seed**
+reuses the arena, difficulty, mode, pacts and seed with current progression. Picks and combat decisions
+can change the outcome. First Contact, Daily and Expedition runs retain their own replay rules.
+**Play again** starts a fresh run. The report also shows rewards, mastery, unlocks and records.
 Run setup remembers the last launched arena, difficulty, mode, pacts and Ascension between sessions.
 A won run is kept in the save from the victory screen on (and refreshed during Endless), so closing
 the app before claiming it still pays it on the next launch.
@@ -256,6 +310,9 @@ Icons are inline SVG (`src/ui/icons.ts`), including the coin, core gem and resea
 look the same on every platform. Signed numbers stay left-to-right islands inside Persian text.
 
 ## Visual direction
+
+The original Battle poster lives in `public/ricochet.webp`. In menus, drafts and pauses the
+soundtrack drops its percussion and slows to a quieter version of the combat harmony.
 
 The resonance update adds a celestial pinball layer: three holographic diamond signals, animated
 star charts and aurora ribbons, traveling rail lights, gold power-shot trails, magnetic recall arcs,
@@ -281,12 +338,21 @@ All artwork remains procedural, with no downloaded assets or new dependencies.
 | Cancel aim | Drag back to the launcher, or to the starting point in *Slingshot*, then release | Same gesture or `X` |
 | Power shot | Release while the charge dial is gold | Hold 0.55–0.95 seconds, then release |
 | Stream fire | Keep holding while balls return | Same |
+| Redirect | Tap the desired point while the launcher is empty | Click a target or press `Q` to aim at the most advanced threat |
+| Choose an upgrade or relic | Tap a card | `1`–`5` in card order |
 | Recall | Tap ↶ (bottom left, or right with Left-handed controls) | `R` |
 | Parry | Tap Recall when it turns into a mint shield | `R` in the final 0.8 seconds before impact |
 | Surge | Tap the Surge button when it is charged | `Space` |
 | View the arena during a level-up | Hold **Peek** | Hold **Peek** or press Space/Enter on it |
 | Pause | ❚❚ button | `Esc` / `P` |
 | Debug panel | Settings → Debug tools | `` ` `` or `?debug` in the URL |
+
+### Mid-flight redirect
+
+A quarter second after the last launch, a quick tap on the field turns the nearest active main
+ball toward that point. The shot keeps its momentum, speed, hit history and payload. The cooldown
+lasts nine seconds of simulation time. A drag or a long hold still aims and streams, and a ball
+on the return arc can still take a buffered shot. Arcade and Build Trials keep their own rules.
 
 ### Specialist shots and replays
 
@@ -391,7 +457,7 @@ The pause screen includes a flight manual. Run results count power shots, starfa
 | Arenas | 6 with procedural layout variants: bumpers, deflectors, barrels, oil, crates, portals, gravity wells, spore pods, tesla pylons, booster pads, prism gates (a launched ball splits off two shards) |
 | Arena events | 12, five of them hostile (the only kind Abyss allows) |
 | Difficulty | 10 tiers (Normal to Abyss, then Oblivion, Cataclysm, Singularity, Pandemonium and Eternity, each with its own health pressure), a 30-step Ascension ladder (1–10 on Abyss and up, 11–20 on Singularity and up, 21–30 on Eternity) with stacking rules, growing pressure and growing rewards, and the endless Descent below Eternity (12 Afflictions), ten Rifts past Eternity and Boss Fury on the tiers above Abyss; 14 Risk Pacts (four of them Abyssal) |
-| Meta | Coins, Cores, Research and Aether (the Descent's currency); 10 Sigils from the Rifts; 5 endless Constellations (Might, Bastion, Ward, Ruin, Fortune); Workshop in four sections (14 Foundations, 17 Blueprints, 11 core Refits, 11 Overdrive lines of 50 levels each; 743 levels in all), 55-node Research tree in three branches (Foundations, Advanced, Apex; 667 points in all), Core Awakening (five Cores-bought ranks per core, the last a perk of its own), Mastery 1–30, Pilot Rank 1–100, 51 achievements, 44 challenges, daily and weekly contracts, Codex, 28 trails, build presets |
+| Meta | Coins, Cores, Research and Aether (the Descent's currency); 10 Sigils from the Rifts; 5 endless Constellations (Might, Bastion, Ward, Ruin, Fortune); Workshop in four sections (14 Foundations, 17 Blueprints, 11 core Refits, 11 Overdrive lines of 50 levels each; 743 levels in all), 55-node Research tree in three branches (Foundations, Advanced, Apex; 667 points in all), Core Awakening (five Cores-bought ranks per core, the last a perk of its own), Mastery 1–30, Pilot Rank 1–100, uncapped Legend levels, 66 Core Path medals, World Tour, 57 achievements, 44 challenges, daily and weekly contracts, Codex, 55 trails, build presets |
 | Modes | Arcade: Trickshot (24 puzzle stages), Siege (turn-based block breaker), Rebound (real-time paddle waves), Star Relay and Build Trials, open after First Contact; Standard run, the Gauntlet (every boss back to back, opened by defeating all six), the Descent (an endless ladder of depths below Eternity, opened by an Eternity win), the Rifts (ten handcrafted trials past Eternity, each granting a permanent Sigil), Endless continuation after a victory, Daily Seed (a shared seed played at your strength: the hardest difficulty you have won, the highest Ascension you have won there and, once Risk Pacts are researched, a pact of the day; the first run each UTC day that lasts 90 seconds or wins pays +50% coins and +1 Research; today's challenge and best are shown on Home) |
 
 ### Damage types
@@ -728,7 +794,9 @@ src/
 ## Save data
 
 `localStorage` is versioned (`SAVE_VERSION`), and `migrate()` deep-merges old saves over current
-defaults. Every save keeps a backup copy, and a corrupted save falls back to that backup.
+defaults. After a successful write, the game keeps the previous readable save as a backup when space permits.
+It checks that backup if the primary save is missing or unreadable. If the current save fails, a warning
+appears and the session continues in memory. Allow local storage or free space before closing the game.
 
 ## Analytics hooks
 

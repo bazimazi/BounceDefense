@@ -422,7 +422,9 @@ function claimBank(w: World, b: Ball, e: Enemy, blocked: boolean): boolean {
   if (bonus.claimed || !b.wallBounces) return false;
   bonus.claimed = true;
   w.powerBanks++;
-  w.chargeSurge(BANK_SURGE);
+  const battery = w.cfg.technique === 'battery';
+  w.chargeSurge(BANK_SURGE + (battery ? 10 : 0));
+  if (battery) w.recallCooldown = Math.max(0, w.recallCooldown - 3);
   if (blocked) e.phase = 3;
   const color = '#ffe39b';
   w.emit({ t: 'sfx', name: 'powerBank' });
