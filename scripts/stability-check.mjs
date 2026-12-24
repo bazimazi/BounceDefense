@@ -5,8 +5,22 @@ import assert from 'node:assert/strict';
 const engine = process.env.ENGINE ?? 'chromium';
 const browser = await ({ chromium, firefox, webkit })[engine].launch();
 try {
-  const page = await browser.newPage({ viewport: { width: 393, height: 873 }, deviceScaleFactor: 2.75, hasTouch: true });
   const errors = [];
+  // An old WebView used to throw on Home, or silently fall back to a new
+  // profile when migration called Object.hasOwn. Test with an existing save.
+  const legacy = await browser.newPage({ hasTouch: true });
+  legacy.on('pageerror', e => errors.push(String(e)));
+  await legacy.addInitScript(() => {
+    delete Array.prototype.at;
+    delete Object.hasOwn;
+    localStorage.setItem('bounce-defense-save', JSON.stringify({ version: 4, coins: 77, settings: { language: 'fa' } }));
+  });
+  await legacy.goto(process.env.URL ?? 'http://localhost:4173');
+  assert.deepEqual(await legacy.evaluate(() => [
+    window.game?.profile?.coins, document.documentElement.lang, !!document.querySelector('.launch-button'),
+  ]), [77, 'fa', true]);
+  await legacy.close();
+  const page = await browser.newPage({ viewport: { width: 393, height: 873 }, deviceScaleFactor: 2.75, hasTouch: true });
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   page.on('pageerror', e => errors.push(String(e)));
   page.on('crash', () => errors.push('renderer crashed'));
@@ -39,13 +53,16 @@ try {
     await frame(); await frame(); await frame();
     if (g.world !== w || w.time <= t) throw Error('lost run after resume');
     const activeTime = w.time;
+    const floor = r.bg, lit = r.litFloor;
     document.dispatchEvent(new Event('bd-pause'));
     document.dispatchEvent(new Event('visibilitychange'));
     await frame(); await frame();
     if (!g.paused || w.time !== activeTime || !g.background) throw Error('activity pause was overridden');
+    if (floor.width || lit?.width || r.bg || r.litFloor) throw Error('background retained arena surfaces');
     document.dispatchEvent(new Event('bd-resume'));
     await frame(); await frame();
     if (!g.paused || w.time !== activeTime || g.background) throw Error('activity resumed gameplay without input');
+    if (!r.bg?.width || !r.litFloor?.width) throw Error('missing arena after foregrounding');
     g.resume();
     await frame(); await frame();
     if (w.time <= activeTime) throw Error('could not resume after backgrounding');

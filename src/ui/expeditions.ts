@@ -1,3 +1,4 @@
+import { hasOwn } from '../core/objects';
 import { ARENA_MAP, DIFFICULTIES, PACT_MAP } from '../data/arenas';
 import { CORE_MAP, TRAILS } from '../data/balls';
 import { RELIC_MAP } from '../data/relics';
@@ -32,7 +33,7 @@ export function expeditionPanel(p: Profile, thumb: (id: string) => HTMLElement, 
   let chart = CHARTS.find(c => p.lastExpedition.startsWith(c.id + '-')) ?? CHARTS[0];
   let difficulty = Number(p.lastExpedition.split('-')[1]) || 0;
   let route = 0;
-  const cores = p.unlockedCores.filter(id => Object.hasOwn(CORE_MAP, id));
+  const cores = p.unlockedCores.filter(id => hasOwn(CORE_MAP, id));
   let core = cores.includes(p.loadout.core) ? p.loadout.core : 'striker';
   let carry: string | undefined;
   let expanded = false;

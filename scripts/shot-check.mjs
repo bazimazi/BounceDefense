@@ -28,7 +28,7 @@ try {
   const errors = [];
   page.on('pageerror', e => errors.push(String(e)));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
-  await page.waitForFunction(() => window.game, undefined, { timeout: 60000 });
+  await page.waitForFunction(() => window.game?.ui, undefined, { timeout: 60000 });
   const { ready } = uiHelpers(page);
   await ready();
   await page.evaluate(() => {

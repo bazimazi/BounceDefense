@@ -27,7 +27,7 @@ try {
   page.on('pageerror', e => errors.push(String(e)));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   page.on('crash', () => errors.push('page crashed'));
-  await page.waitForFunction(() => window.game, undefined, { timeout: 60000 });
+  await page.waitForFunction(() => window.game?.ui, undefined, { timeout: 60000 });
   console.log(await page.evaluate(() => [navigator.userAgent, innerWidth, innerHeight, devicePixelRatio]));
   for (const mode of (process.env.MODES ?? 'auto,balanced,low,high').split(',')) {
     const result = await page.evaluate(async ({ mode, ms, count }) => {

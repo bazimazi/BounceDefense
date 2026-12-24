@@ -121,7 +121,7 @@ export class Game {
     });
     this.canvas.addEventListener('contextrestored', () => {
       this.contextLost = false;
-      this.renderer.restoreContext();
+      this.renderer.releaseArt();
       this.last = 0;
       onResize();
     });
@@ -137,6 +137,9 @@ export class Game {
         if (this.mode === 'run' && !this.paused && this.world?.state === 'playing') this.pause();
         if (this.mode === 'run' && this.world?.victory && !this.world.arcade) this.storePending(this.world);
         else this.save();
+        this.renderer.releaseArt();
+        // Paused runs and stationary menus still need one fresh frame on return.
+        this.runFrozen = this.demoFrozen = false;
       }
       this.last = 0;
       this.renderer.quality.restart();

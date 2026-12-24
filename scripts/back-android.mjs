@@ -23,11 +23,11 @@ try {
   page.setDefaultTimeout(15000);
   const errors = [];
   page.on('pageerror', e => errors.push(String(e)));
-  // Cold WebView startup under software emulation can outlast the interaction timeout.
-  await page.waitForFunction(() => window.game, undefined, { timeout: 60000 });
+  // The canvas id also exposes window.game before the game has finished booting.
+  await page.waitForFunction(() => window.game?.ui, undefined, { timeout: 60000 });
   await page.evaluate(() => localStorage.clear());
   await page.reload();
-  await page.waitForFunction(() => window.game);
+  await page.waitForFunction(() => window.game?.ui);
   const { ui, ready, isHome, row } = uiHelpers(page);
   await ready();
   // Count the presses the game receives from MainActivity, so the bridge is known to be in use.

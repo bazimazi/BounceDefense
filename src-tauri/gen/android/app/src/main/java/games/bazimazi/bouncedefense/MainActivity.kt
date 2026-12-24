@@ -1,8 +1,12 @@
 package games.bazimazi.bouncedefense
 
 import android.os.Bundle
+import android.os.SystemClock
+import android.util.Log
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.WebView
+import android.widget.Button
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.core.content.ContextCompat
@@ -13,6 +17,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 
 class MainActivity : TauriActivity() {
   private var webView: WebView? = null
+  private var lastRecovery = 0L
 
   /**
    * System Back (button or gesture) goes to the game, which owns its own history: it pauses a
@@ -23,20 +28,24 @@ class MainActivity : TauriActivity() {
    */
   private val backToGame = object : OnBackPressedCallback(true) {
     override fun handleOnBackPressed() {
-      val view = webView ?: return fallThrough()
+      val view = webView ?: return backgroundTask()
       view.evaluateJavascript(
         "!document.dispatchEvent(new Event('backbutton',{cancelable:true}))"
       ) { handled ->
         // Avoid tearing down the native runtime while WebView render threads are still active.
-        if (handled != "true" && !(isTaskRoot && moveTaskToBack(false))) fallThrough()
+        if (view === webView && !isFinishing && !isDestroyed && handled != "true") backgroundTask()
       }
     }
   }
 
-  private fun fallThrough() {
+  private fun backgroundTask() {
+    if (isTaskRoot && moveTaskToBack(false)) return
     backToGame.isEnabled = false
-    onBackPressedDispatcher.onBackPressed()
-    backToGame.isEnabled = true
+    try {
+      onBackPressedDispatcher.onBackPressed()
+    } finally {
+      backToGame.isEnabled = true
+    }
   }
 
   /** The newest callback runs first; Tauri adds its own once the WebView exists, so go on top. */
@@ -50,7 +59,38 @@ class MainActivity : TauriActivity() {
     this.webView = webView
     claimBack()
     // Tauri's plugins load after this callback; claim Back again once they have.
-    webView.post { claimBack() }
+    webView.post { if (this.webView === webView) claimBack() }
+  }
+
+  // Called by Wry's WebViewClient extension in .cargo/config.toml. Android cannot
+  // reuse a WebView whose renderer died. Recreate through Tauri to restore IPC.
+  fun rendererGone(view: WebView, crashed: Boolean) {
+    Log.w("BounceDefense", "WebView renderer lost (crashed=$crashed)")
+    (view.parent as? ViewGroup)?.removeView(view)
+    view.destroy()
+    if (view !== webView || isFinishing || isDestroyed) return
+    webView = null
+    val now = SystemClock.elapsedRealtime()
+    if (lastRecovery != 0L && now - lastRecovery < 30_000L) {
+      // Repeated failure on startup must not cause an endless restart loop.
+      setContentView(Button(this).apply {
+        setText(R.string.restart_game)
+        setOnClickListener { recreate() }
+      })
+    } else {
+      lastRecovery = now
+      recreate()
+    }
+  }
+
+  override fun onSaveInstanceState(outState: Bundle) {
+    outState.putLong("lastRendererRecovery", lastRecovery)
+    super.onSaveInstanceState(outState)
+  }
+
+  override fun onDestroy() {
+    webView = null
+    super.onDestroy()
   }
 
   // A WebView can stay document-visible while the Activity is in the background.
@@ -66,6 +106,7 @@ class MainActivity : TauriActivity() {
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    lastRecovery = savedInstanceState?.getLong("lastRendererRecovery") ?: 0L
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
     // Match the game's backdrop so cutout padding and startup never flash white.

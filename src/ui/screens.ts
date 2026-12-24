@@ -69,7 +69,10 @@ const elementName = (el: string) => t(`elementName.${el}` as UiKey);
 
 /** "Striker Explosive": the distinguishing word of the core and impact, derived live so it follows the language. */
 function presetLabel(preset: { core: string; impact: string }): string {
-  const short = (name: string) => { const words = name.split(' '); return (t('loadout.presetWord') === 'last' ? words.at(-1) : words[0]) ?? ''; };
+  const short = (name: string) => {
+    const words = name.split(' ');
+    return words[t('loadout.presetWord') === 'last' ? words.length - 1 : 0];
+  };
   return t('loadout.presetName', { core: short(CORE_MAP[preset.core]?.name ?? preset.core), impact: short(PART_MAP[preset.impact]?.name ?? '') }).trim();
 }
 

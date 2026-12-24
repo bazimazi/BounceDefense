@@ -1,3 +1,4 @@
+import { hasOwn } from '../core/objects';
 import { ARENAS, DIFFICULTIES } from '../data/arenas';
 import { CORES } from '../data/balls';
 import { RANK_MAX, rankLevel } from '../data/meta';
@@ -17,7 +18,7 @@ export function legend(p: Profile) {
 
 export function redeemLegend(p: Profile, prize: Prize, count = 1): number {
   const available = legend(p)?.ready ?? 0;
-  if (!Object.hasOwn(LEGEND_PRIZES, prize) || !Number.isSafeInteger(count) || count < 1 || count > available) return 0;
+  if (!hasOwn(LEGEND_PRIZES, prize) || !Number.isSafeInteger(count) || count < 1 || count > available) return 0;
   const amount = LEGEND_PRIZES[prize] * count;
   p[prize] += amount;
   p.legendSpent += count;

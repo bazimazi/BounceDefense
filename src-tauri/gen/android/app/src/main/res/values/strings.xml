@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">"توپاد"</string>
     <string name="main_activity_title">"توپاد"</string>
+    <string name="restart_game">Restart game</string>
 </resources>

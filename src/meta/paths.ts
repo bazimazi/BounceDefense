@@ -1,3 +1,4 @@
+import { hasOwn } from '../core/objects';
 import { ARENAS } from '../data/arenas';
 import { CORES } from '../data/balls';
 import { masteryLevel } from '../data/meta';
@@ -56,7 +57,7 @@ export const pathCrowns = (p: Profile) => CORES.filter(c => pathCount(p, c.id) =
 export const techniqueCost = (id: Technique) => (TECHNIQUES.indexOf(id) + 1) * 2;
 
 export function equipTechnique(p: Profile, core: string, id?: Technique): boolean {
-  if (!p.unlockedCores.includes(core) || !p.paths[core] || !Object.hasOwn(signatures, core)) return false;
+  if (!p.unlockedCores.includes(core) || !p.paths[core] || !hasOwn(signatures, core)) return false;
   if (id && (!TECHNIQUES.includes(id) || pathCount(p, core) < techniqueCost(id))) return false;
   p.paths[core].equipped = id;
   return true;
@@ -82,7 +83,7 @@ export function restorePaths(p: Profile): void {
 /** Run identity comes from the summary, including when a saved victory is recovered. */
 export function advancePath(p: Profile, s: RunSummary): void {
   const core = s.core;
-  if (!Object.hasOwn(signatures, core) || !p.unlockedCores.includes(core)) return;
+  if (!hasOwn(signatures, core) || !p.unlockedCores.includes(core)) return;
   const r = p.paths[core] ??= fresh();
   const goal: Challenge = signatures[core as Core];
   const score = limit(goal.score(s), goal.target);

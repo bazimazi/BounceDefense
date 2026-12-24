@@ -230,8 +230,11 @@ export class Renderer {
     if (this.cssSize[0]) this.applyResolution();
   }
 
-  /** A restored 2D context is blank and its associated resources may no longer be valid. */
-  restoreContext(): void {
+  /** Drop rebuildable surfaces when backgrounded or after a canvas context loss.
+   * Free the largest backing stores immediately, even before the next GC. */
+  releaseArt(): void {
+    if (this.bg) this.bg.width = 0;
+    if (this.litFloor) this.litFloor.width = 0;
     clearArenaArt();
     clearArcadeArt();
     clearCoreArt();

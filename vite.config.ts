@@ -15,7 +15,9 @@ export default defineConfig({
     watch: { ignored: ['**/src-tauri/**'] },
   },
   build: {
-    target: 'es2022',
+    // Installed Android WebViews can lag Chrome. Lower syntax as well as avoiding
+    // newer built-ins in the startup and save paths (Vite doesn't polyfill them).
+    target: ['es2022', 'chrome86'],
     assetsInlineLimit: 0,
     // Tauri debug builds keep source maps for the WebView inspector.
     sourcemap: !!process.env.TAURI_ENV_DEBUG,

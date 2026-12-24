@@ -1,3 +1,4 @@
+import { hasOwn } from '../core/objects';
 import { hashString, Rng } from '../core/rng';
 import { ARENAS, DIFFICULTIES, PACT_MAP } from '../data/arenas';
 import { CORE_MAP } from '../data/balls';
@@ -67,7 +68,7 @@ export function sealCount(p: Profile): number {
 
 function availableRelics(p: Profile, ids: unknown): string[] {
   if (!Array.isArray(ids)) return [];
-  return [...new Set(ids.filter(id => typeof id === 'string' && Object.hasOwn(RELIC_MAP, id)
+  return [...new Set(ids.filter(id => typeof id === 'string' && hasOwn(RELIC_MAP, id)
     && (DEFAULT_UNLOCKED_RELICS.includes(id) || p.unlockedRelics.includes(id))))];
 }
 
@@ -81,11 +82,11 @@ export function restoreExpeditions(p: Profile): void {
     if (!r || typeof r !== 'object') continue;
     const wins = Number.isSafeInteger(r.wins) && r.wins > 0 ? r.wins : 0;
     const crew = Array.isArray(r.crew) && r.crew.length < chart.legs.length
-      && r.crew.every((c, i) => c && typeof c.core === 'string' && Object.hasOwn(CORE_MAP, c.core)
+      && r.crew.every((c, i) => c && typeof c.core === 'string' && hasOwn(CORE_MAP, c.core)
         && p.unlockedCores.includes(c.core) && chart.legs[i].some(([id]) => c.upgrade === id)) ? r.crew : [];
     p.expeditions[key] = { wins, diverse: wins > 0 && r.diverse === true, crew, relics: crew.length ? availableRelics(p, r.relics) : [] };
   }
-  if (!Object.hasOwn(p.expeditions, p.lastExpedition)) p.lastExpedition = '';
+  if (!hasOwn(p.expeditions, p.lastExpedition)) p.lastExpedition = '';
 }
 
 /** Independent RNG keeps browsing and retrying from advancing the combat stream. */
@@ -108,7 +109,7 @@ export function carryChoices(record: ExpeditionRecord, pacts: string[]): string[
 /** Only the chosen branch is input. Rebuild all gameplay effects from the saved checkpoint. */
 export function resolveExpedition(p: Profile, difficulty: number, choice?: ExpeditionChoice) {
   if (!choice || !Number.isInteger(difficulty) || difficulty < 0 || difficulty > expeditionTier(p)
-    || !p.unlockedCores.includes(choice.core) || !Object.hasOwn(CORE_MAP, choice.core)) return;
+    || !p.unlockedCores.includes(choice.core) || !hasOwn(CORE_MAP, choice.core)) return;
   const chart = CHARTS.find(c => c.id === choice.chart);
   if (!chart || !Number.isInteger(choice.route)) return;
   const route = routesFor(p, chart, difficulty)[choice.route];

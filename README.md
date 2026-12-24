@@ -35,7 +35,7 @@ npm run test:ui                # all three engines: every tab, segment, sheet an
 npm run test:frames            # live frame intervals at all four graphics settings
 npm run test:shots             # signal guide, early release, solo stream and timed Recall (ENGINE selects browser)
 npm run test:contacts          # compare the aim guide with shield, weak point, Trickshot and power bank outcomes
-npm run test:stability         # context recovery, denied services and 24 crowded runs (ENGINE selects browser)
+npm run test:stability         # older WebView APIs, saved profile, context recovery, denied services and 24 crowded runs
 npm run test:ui:back           # Back/forward across tabs, sheets, dialogs, paused runs and reload (ENGINE selects browser)
 npm run test:ui:motion         # tab/segment transitions, sheets, purchase feedback and the draft deal
 npm run test:ui:aim            # board-wide mouse/touch aiming, HUD layers and pointer capture
@@ -158,8 +158,14 @@ Desktop bundles are MSI and NSIS on Windows, `.app` and DMG on macOS, and AppIma
 The Android project in `src-tauri/gen/android` is committed. Its `MainActivity` runs the game
 immersive (system bars hidden, camera cutouts padded) on the game's dark background. The iOS
 project is not generated yet: run `npx tauri ios init` once on a Mac and commit `src-tauri/gen/apple`.
-The WebView needs Canvas `roundRect`, so the minimum OS versions are macOS 13, iOS 16 and Android 7
-(API 24) with a current Android System WebView.
+The minimum OS versions are macOS 13, iOS 16 and Android 7 (API 24). Keep Android System WebView
+updated. The production bundle also targets Chromium 86 syntax for older WebViews.
+
+On Android 8 and later, if the WebView renderer exits, the app reopens Home from the last saved
+profile. An unfinished run lives in memory and cannot be restored after renderer loss. A second
+failure within 30 seconds displays a restart button. The WebView callback is added through Wry's
+class extension in `.cargo/config.toml`. Keep that file when building from a checkout. The Android
+linker flags in `src-tauri/build.rs` support both 4 KB and 16 KB memory pages with NDK 27.
 
 ### Icons
 

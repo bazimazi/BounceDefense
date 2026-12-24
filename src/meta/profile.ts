@@ -1,3 +1,4 @@
+import { hasOwn } from '../core/objects';
 import { restoreCareer } from './career';
 import { restorePaths } from './paths';
 import { awardTrialTrails, cleanTrials, emptyTrials } from './trial';
@@ -140,7 +141,7 @@ export function migrate(raw: unknown): Profile {
   restoreCareer(p);
   p.talents = normalizeTalents(p.talents, talentProgress(p).total, talentWins(p));
   if (!p.unlockedCores.includes('striker')) p.unlockedCores.unshift('striker');
-  if (!Object.prototype.hasOwnProperty.call(CORE_MAP, p.loadout.core) || !p.unlockedCores.includes(p.loadout.core)) p.loadout.core = 'striker';
+  if (!hasOwn(CORE_MAP, p.loadout.core) || !p.unlockedCores.includes(p.loadout.core)) p.loadout.core = 'striker';
   if (!p.cosmetics.includes('classic')) p.cosmetics.unshift('classic');
   // Mastery 4 pays the core's own trail; saves from before some cores had one of their own receive it now.
   for (const [core, trail] of Object.entries(MASTERY_TRAIL)) {

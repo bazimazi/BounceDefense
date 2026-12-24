@@ -215,7 +215,7 @@ export class Navigation {
       this.entries.set(child.id, child);
       history.pushState(this.state(child), '');
     }
-    this.current = children.at(-1) ?? root;
+    this.current = children[children.length - 1] ?? root;
     this.operation = null;
     this.pending = false;
   }

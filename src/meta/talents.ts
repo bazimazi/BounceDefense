@@ -1,3 +1,4 @@
+import { hasOwn } from '../core/objects';
 import { normalizeTalents, TALENTS, TALENT_MAP, TALENT_POINT_CAP, talentPointCost, talentRequirement, talentSpent, type TalentRanks } from '../data/talents';
 import { CORES } from '../data/balls';
 import type { Profile } from './types';
@@ -30,7 +31,7 @@ export function talentWins(p: Pick<Profile, 'cleared'>): number {
 }
 
 export function changeTalent(ranks: TalentRanks, id: string, delta: 1 | -1, budget: number, won = Infinity): TalentRanks | null {
-  if (!Object.hasOwn(TALENT_MAP, id)) return null;
+  if (!hasOwn(TALENT_MAP, id)) return null;
   const t = TALENT_MAP[id];
   const rank = (ranks[id] ?? 0) + delta;
   if (rank < 0 || rank > t.maxRank || (delta > 0 && (talentSpent(ranks) >= budget || talentRequirement(ranks, t, won)))) return null;
